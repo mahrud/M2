@@ -16,7 +16,19 @@ on:
       - development
   push:
     branches:
-      - development # seed cache after merging a PR
+      - stable
+      - Dmodules
+      - Truncations
+      - Varieties
+      - development
+      - feature/functors
+      - feature/monoids
+      - feature/torsion
+      - feature/varieties
+      - refactor/Core
+      - refactor/engine
+      - refactor/monoids
+      - research
   schedule:
     - cron: '0 6 * * SUN' # runs tests on the main branch every Sunday at 06:00 UTC
 
@@ -31,11 +43,10 @@ defaults:
 
 env:
   # skip documentation & tests when seeding cache
-  SEED_CACHE_ONLY: ${{ github.event_name == 'push' }}
+  SEED_CACHE_ONLY: ${{ github.event_name == 'push' && github.repository == 'Macaulay2/M2' && github.ref == 'refs/heads/development' }}
 
 jobs:
   build:
-    if: github.repository == 'Macaulay2/M2' || contains(github.ref, 'global')
     name: ${{ matrix.build-system }}-${{ matrix.os }}-${{ matrix.compiler }}
     runs-on: ${{ matrix.os }}
     strategy:
@@ -151,7 +162,7 @@ jobs:
         with:
           key: ${{ matrix.build-system }}-${{ matrix.os }}-${{ matrix.compiler }}
           evict-old-files: job
-          save: ${{ github.event_name == 'push' }} # to development on merge
+          save: ${{ github.event_name == 'push' && github.repository == 'Macaulay2/M2' && github.ref == 'refs/heads/development' }} # to development on merge
 
 # ----------------------
 #   Configure and build M2 using CMake

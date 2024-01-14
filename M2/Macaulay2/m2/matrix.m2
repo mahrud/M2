@@ -351,6 +351,7 @@ Module.directSum = args -> (
 	       else subquotient(
 		    directSum apply(args,generators), 
 		    directSum apply(args,relations)));
+	  -- TODO: I don't think we should set components and formation for M^1
 	  N.cache.components = toList args;
 	  N.cache.formation = FunctionApplication (directSum, args);
 	  N)

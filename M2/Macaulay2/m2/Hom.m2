@@ -55,7 +55,8 @@ Hom(Module, Module) := Module => opts -> (M, N) -> (
         if H === null then error "Hom: no strategy found for the given input";
         -- a hack: we really want to type "Hom(M, N) = ..."
         H = if opts.MinimalGenerators then trim H else H;
-        H.cache.homomorphism = f -> map(N, M, adjoint'(f, M, N), Degree => first degrees source f + degree f);
+        H.cache.homomorphism = f -> H.cache#(homomorphism, f) ??= (
+            map(N, M, adjoint'(f, M, N), Degree => first degrees source f + degree f));
         H.cache.formation = FunctionApplication { Hom, (M, N, opts) };
         H
     )

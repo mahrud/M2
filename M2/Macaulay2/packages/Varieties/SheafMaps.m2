@@ -398,15 +398,17 @@ symmetricPower(ZZ, SheafMap) := SheafMap =>      (d, phi) -> sheaf(phi.variety, 
 
 wedgeProduct(ZZ, ZZ, CoherentSheaf) := SheafMap => (p, q, F) -> sheaf(F.variety, wedgeProduct(p, q, module F))
 
+comultiplication(ZZ, CoherentSheaf) := SheafMap => (i, F) -> sheaf(F.variety, comultiplication(i, module F))
+
 koszul(ZZ, SheafMap) := SheafMap => (i, f) -> (
     F := source f;
     G := exteriorPower(i-1, F);
-    g := wedgeProduct(1, i-1, F);
-    (f ** id_G) * g)
+    g := comultiplication(i, F);
+    (id_G ** f) * g)
 -- TODO: follow what koszulComplex from Complexes does instead?
 koszulComplex SheafMap := Complex => {} >> o -> f -> (
-    F := source f;
-    r := rank(module F ** quotient support F);
+    M := module source f;
+    r := rank(M ** quotient annihilator M);
     complex apply(r, i -> koszul(i + 1, f)))
 
 -----------------------------------------------------------------------------

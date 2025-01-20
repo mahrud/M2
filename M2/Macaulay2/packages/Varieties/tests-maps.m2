@@ -1,3 +1,14 @@
+TEST /// -- contract the correct tensor factor in sheaf Koszul maps
+S = QQ[a..d];
+  X = Proj S;
+  K = koszulComplex sheaf_X vars S;
+  assert isWellDefined K;
+  scan(1..3, i -> assert(matrix K.dd_i * matrix K.dd_(i+1) == 0));
+  S = QQ[a..d, Degrees => {1,2,3,4}];
+  X = Proj S;
+  assert isWellDefined koszulComplex sheaf_X vars S;
+///
+
 TEST ///
   S = QQ[x_1..x_3];
   X = Proj S;

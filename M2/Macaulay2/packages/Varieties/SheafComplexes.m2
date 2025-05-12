@@ -31,6 +31,7 @@ isMorphism SheafMap := isAbelianCategory CoherentSheaf := x -> true
 
 complex CoherentSheaf := Complex => lookup(complex, Module)
 
+
 -----------------------------------------------------------------------------
 -- Basic operations between sheaves, complexes, etc.
 -----------------------------------------------------------------------------
@@ -157,6 +158,9 @@ RHom(Complex, CoherentSheaf) := Complex => (C, D) -> RHom(complex C, complex D)
 RHom(Complex,       Complex) := Complex => (C, D) -> (
     if not instance(variety C, ProjectiveVariety)
     then error "expected sheaves on a projective variety";
+    assertSameVariety(C, D);
+    if not instance(ring module C, PolynomialRing) then
+        error "RHom: intrinsic Ext over quotient coordinate rings is not implemented";
     M := flattenComplex module C;
     N := flattenComplex module D;
     R := ring M;
@@ -184,6 +188,9 @@ RHom(Complex, CoherentSheaf, ZZ) := Complex => (C, D, d) -> RHom(complex C, comp
 RHom(Complex, Complex,       ZZ) := Complex => (C, D, d) -> (
     if not instance(variety C, ProjectiveVariety)
     then error "expected sheaves on a projective variety";
+    assertSameVariety(C, D);
+    if not instance(ring module C, PolynomialRing) then
+        error "RHom: intrinsic Ext over quotient coordinate rings is not implemented";
     M := flattenComplex module C;
     N := flattenComplex module D;
     R := ring M;

@@ -1,3 +1,15 @@
+TEST /// -- reject ambient Ext results for intrinsic RHom on quotients
+  R = QQ[x,y,z];
+  X = Proj R;
+  F = OO_X^1;
+  assert(rank HH^0 RHom(F,F) == 1);
+  X = Proj(R/(z));
+  F = OO_X^1;
+  assert(rank Ext^1(F,F) == 0);
+  assert(try (RHom(F,F); false) else true);
+  assert(try (RHom(F,F,0); false) else true);
+///
+
 TEST ///
   -- tests for Euler sequence
   S = QQ[x,y,z]

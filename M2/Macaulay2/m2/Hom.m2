@@ -51,6 +51,9 @@ Hom(Module, Module) := Module => opts -> (M, N) -> (
     Y := youngest(M.cache.cache, N.cache.cache);
     cachekey := makeHomCacheKey(M, N, opts);
     Y#cachekey ??= (
+        -- if debugLevel > 0 then printerr("computing Hom module ", toString {rank M, rank N});
+        if not isFreeModule M and not isFreeModule N
+        then printerr("Hom", toString(rank M, rank N, e));
         H := runHooks((Hom, Module, Module), (opts, M, N), Strategy => opts.Strategy);
         if H === null then error "Hom: no strategy found for the given input";
         -- a hack: we really want to type "Hom(M, N) = ..."

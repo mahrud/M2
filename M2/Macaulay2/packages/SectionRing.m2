@@ -6,7 +6,7 @@ newPackage( "SectionRing",
      	       Email=> "thelongdivider@gmail.com"
      	       }
 	  },
-     PackageImports => { "WeilDivisors", "Varieties" },
+     PackageExports => {"WeilDivisors", "Varieties"},
      Keywords => {"Commutative Algebra"},
      Headline => "the section ring of a Weil Divisor"
      )

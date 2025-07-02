@@ -421,11 +421,11 @@ end
 -------------------
 
 restart
-uninstallPackage"PushForward"
+uninstallPackage "PushForward"
+
 restart
-installPackage"PushForward"
-x = symbol x;y= symbol y;
-check PushForward
+check needsPackage "PushForward"
+installPackage "PushForward"
 viewHelp PushForward
 
 target oo == pr_0

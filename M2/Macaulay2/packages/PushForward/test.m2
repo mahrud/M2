@@ -1244,3 +1244,23 @@ H = Hom(module R, module R)
 fH = pushFwd(f, H)
 assert(pushforward(f, homomorphism' homomorphism pushforward' fH_0) == fH_0)
 ///
+
+///
+-- field case
+kk = ZZ/101
+M = first pushFwd kk
+assert(M == module kk)
+///
+
+///
+-- from Macaulay2Doc/test/symmetricPowers.m2
+restart
+  S = ZZ/101[a,b]
+  errorDepth = 1
+  M = symmetricPower(2,image vars S)
+  assert( M == cokernel map(S^{3:-2},S^{2:-3},{{-b, 0}, {a, -b}, {0, a}}) )
+  assert( isHomogeneous M )
+  M = symmetricPower(3,image vars S)
+  assert( M == cokernel map(S^{{-3},{-3},{-3},{-3}},S^{{-4},{-4},{-4}},{{-b, 0, 0}, {a, -b, 0}, {0, a, -b}, {0, 0, a}}) )
+  assert( isHomogeneous M )
+///

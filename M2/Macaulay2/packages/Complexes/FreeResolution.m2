@@ -45,6 +45,8 @@ importFrom_Core {
 
 --importFrom_Core "Resolution"
 
+-----------------------------------------------------------------------------
+
 ResolutionObject = new Type of MutableHashTable
 ResolutionObject.synonym = "resolution object"
 toString ResolutionObject := C -> toString raw C
@@ -52,6 +54,60 @@ raw ResolutionObject := X -> X.RawComputation
 
 inf := t -> if t === infinity then -1 else t
 
+-----------------------------------------------------------------------------
+
+importFrom_Core {
+    "resolutionLengthLimit",
+    "resolutionDegreeLimit",
+    "Context",
+    "Computation",
+    "cacheComputation",
+    "fetchComputation",
+    "isComputationDone",
+    "adjustComputation",
+    "updateComputation",
+}
+
+-- keys: none so far
+-- TODO: perhaps keys for different types of resolutions?
+-- e.g. injective, Cech, or virtual resolution?
+ResolutionContext = new SelfInitializingType of Context
+ResolutionContext.synonym = "resolution context"
+
+new ResolutionContext from Module := (C, M) -> new C from {}
+
+-- keys: LengthLimit
+-- TODO: what else?
+-- SyzygyLimit, HardDegreeLimit, StopBeforeComputation,
+-- DegreeLimit, Nonminimal, SortStrategy, PairLimit
+ResolutionComputation = new Type of Computation
+ResolutionComputation.synonym = "resolution computation"
+
+new ResolutionComputation from HashTable := (C, H) -> merge(H, new HashTable from { Result => null }, last)
+
+-- this function determines whether we can use the cached result, or if a computation is necessary
+isComputationDone ResolutionComputation := Boolean => options freeResolution >> opts -> container -> (
+    instance(container.Result, Complex)
+    and(opts.Nonminimal or not container.Nonminimal)
+    and opts.DegreeLimit  <=   container.DegreeLimit
+    and opts.LengthLimit  <=   container.LengthLimit)
+
+-- if a resolution is cached, this function truncates and returns it based on opts
+adjustComputation ResolutionComputation := Complex => options freeResolution >> opts -> container -> (
+    naiveTruncation(container.Result, 0, opts.LengthLimit))
+
+-- this function updates the cache with a new complex
+updateComputation(ResolutionComputation, Complex) := Complex => options freeResolution >> opts -> (container, result) -> (
+    container.Nonminimal  = opts.Nonminimal;
+    container.DegreeLimit = opts.DegreeLimit;
+    container.LengthLimit = opts.LengthLimit;
+    container.Result      = result)
+
+-----------------------------------------------------------------------------
+-- freeResolution
+-----------------------------------------------------------------------------
+
+-- the method is declared in ChainComplex.m2
 freeResolution Module := Complex => opts -> M -> (
     -- This handles caching, hooks for different methods of computing 
     -- resolutions or over different rings which require different algorithms.
@@ -60,14 +116,30 @@ freeResolution Module := Complex => opts -> M -> (
     -- LengthLimit prescribes the length of the computed complex.
     -- DegreeLimit is a lower limit on what will be computed degree-wise, but more might be computed.
     R := ring M;
+    strategy := opts.Strategy;
     local C;
-    if M === R^0 or opts.LengthLimit < 0
-    then (
+
+    if M === R^0 or opts.LengthLimit < 0 then (
         C = complex R^0;
-        if not M.cache.?Resolution then 
-            M.cache.Resolution = C;
-        return C;
-        );
+        M.cache.Resolution ??= C;
+        return C);
+
+    -- -- this logic runs the strategies in order, or the specified strategy
+    -- computation := (opts, container) -> (
+    -- 	if isField R then return map(minimalPresentation M, R^0, 0);
+    -- 	runHooks((resolution, Module), (opts, M), Strategy => strategy));
+
+    -- -- this is the logic for caching partial resolution computations. M.cache contains an option:
+    -- --   ResolutionContext{} => ResolutionComputation{ Result, LengthLimit, ... }
+    -- container := fetchComputation(ResolutionComputation, M, new HashTable from opts, new ResolutionContext from M);
+
+    -- -- the actual computation of the resolution occurs here
+    -- C := (cacheComputation(opts, container)) computation;
+
+    -- if C =!= null then C else if strategy === null
+    -- then error("no applicable strategy for resolving over ", toString R)
+    -- else error("assumptions for resolution strategy ", toString strategy, " are not met"))
+
     if M.cache.?Resolution then (
         C = M.cache.Resolution;
         if not C.cache.?LengthLimit or not C.cache.?DegreeLimit then
@@ -83,6 +155,8 @@ freeResolution Module := Complex => opts -> M -> (
                );
         remove(M.cache, symbol Resolution); -- will be replaced below
         );
+
+    -- this block handles interrupted resolutions
     if M.cache.?ResolutionObject then (
         RO := M.cache.ResolutionObject;
         if (opts.Strategy === null and (RO.Strategy =!= 4 and RO.Strategy =!= 5)) or --4 is the magic number for Nonminimal.  5 for NonminimalGB. In these cases, we need to recompute the resolution.
@@ -131,28 +205,32 @@ freeResolution Module := Complex => opts -> M -> (
     error "provided Strategy does not handle this ring and module";        
     );
 
+-----------------------------------------------------------------------------
+-- freeResolution strategies
+
+defaultLengthLimit' = (M, limit) -> if instance(limit, ZZ) then limit else (
+    R := ring M;
+    if isSkewCommutative R then (
+	-- we remove the ResolutionObject from M.cache since
+	-- otherwise it is in an incomplete and unrecoverable state
+	remove(M.cache, symbol ResolutionObject);
+	error "need to provide LengthLimit for free resolutions over skew-commutative rings";
+	);
+    flatR := first flattenRing R;
+    if ideal flatR != 0 then (
+	-- we remove the ResolutionObject from M.cache since
+	-- otherwise it is in an incomplete and unrecoverable state
+	remove(M.cache, symbol ResolutionObject);
+	error "need to provide LengthLimit for free resolutions over quotients of polynomial rings";
+	);
+    numgens flatR)
+
 resolutionObjectInEngine = (opts, M, matM) -> (
     RO := M.cache.ResolutionObject;
     R := ring M;
     if RO.?RawComputation then error "internal error: our logic is wrong";
 
-    lengthlimit := if opts.LengthLimit === infinity 
-        then (
-            if isSkewCommutative R then (
-                -- we remove the ResolutionObject from M.cache since 
-                -- otherwise it is in an incomplete and unrecoverable state
-                remove(M.cache, symbol ResolutionObject);
-                error "need to provide LengthLimit for free resolutions over skew-commutative rings";
-                );
-            flatR := first flattenRing R;
-            if ideal flatR != 0 then (
-                -- we remove the ResolutionObject from M.cache since 
-                -- otherwise it is in an incomplete and unrecoverable state
-                remove(M.cache, symbol ResolutionObject);
-                error "need to provide LengthLimit for free resolutions over quotients of polynomial rings";
-                );
-            numgens flatR)
-        else opts.LengthLimit;
+    hardLengthLimit := defaultLengthLimit'(M, opts.LengthLimit);
 
     RO.RawComputation = rawResolution(
         raw matM,         -- the matrix
@@ -167,6 +245,7 @@ resolutionObjectInEngine = (opts, M, matM) -> (
     RO.returnCode = rawStatus1 RO.RawComputation; -- do we need this?
 
     RO.compute = (lengthlimit, degreelimit) -> (
+	lenlimit := defaultLengthLimit'(M, lengthlimit);
         deglimit := if degreelimit === infinity then {} else degreeToHeft(R, degreelimit);
         rawGBSetStop(
             RO.RawComputation,
@@ -178,11 +257,18 @@ resolutionObjectInEngine = (opts, M, matM) -> (
             0,                                          -- codim_limit (not relevant for resolutions)
             0,                                          -- subring_limit (not relevant for resolutions)
             false,                                      -- just_min_gens
-            {}                                          -- length_limit
+            {lenlimit}                                  -- length_limit
             );
         rawStartComputation RO.RawComputation;
         RO.returnCode = rawStatus1 RO.RawComputation;
         RO.DegreeLimit = degreelimit;
+        -- note: record what this computation can actually deliver rather than what
+        -- was asked for.  hardLengthLimit is baked into rawResolution above and no
+        -- stop condition can raise it, but LengthLimit => infinity is clamped to
+        -- numgens of the flattened ring on the way in, so storing the unclamped
+        -- request here made isComputable approve a later, larger limit that the
+        -- engine then rejected with "resolution: cannot increase maximum level".
+        RO.LengthLimit = if lengthlimit > hardLengthLimit then hardLengthLimit else lengthlimit;
         );
 
     RO.isComputable = (lengthlimit, degreelimit) -> ( -- this does not mutate RO.
@@ -575,6 +661,9 @@ addHook((freeResolution, Module), resolutionOverField, Strategy => OverField)
 -- addHook((freeResolution, Module), Strategy => symbol LLL,
 --     (o, M) -> if ring M === ZZ then complex compress LLL presentation M)
 
+-----------------------------------------------------------------------------
+-- cechComplex
+-----------------------------------------------------------------------------
 
 cechComplex = method()
 cechComplex MonomialIdeal := Complex => B -> (
@@ -627,6 +716,8 @@ cechComplex MonomialIdeal := Complex => B -> (
   C = cechComplex I
   prune HH C
 ///
+
+-----------------------------------------------------------------------------
 
 -- This local function comes from m2/betti.m2.
 heftvec := (wt1, wt2) -> if wt1 =!= null then wt1 else if wt2 =!= null then wt2 else {}

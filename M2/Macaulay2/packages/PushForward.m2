@@ -1,9 +1,18 @@
+---------------------------------------------------------------------------
+-- PURPOSE: to compute push forwards of modules and coherent sheaves
+--
+-- UPDATE HISTORY:
+-- - Created Dec 2009 by Claudiu Raicu
+-- - Updated Oct 2015 by Karl Schwede added NoPrune
+-- - Updated May 2021 by Mike Stillman and David Eisenbud
+-- - Updated Jun 2026 by Joel Dodge refactored and added new functionality
+--
 -- TODO:
 --  finish doc
 --  how to interact with pushForward?
 --   issues: pushForward seems somewhat faster, in the homogeneous case...
 --           also, are these stashed in that case?  (They are not here, yet).
-
+---------------------------------------------------------------------------
 newPackage(
     "PushForward",
     Version => "0.7",
@@ -26,12 +35,6 @@ newPackage(
         "Complexes" -- compute resolution for Ext
     }
 )
-
--- Note, this version has a slight change added by Karl Schwede.  It has an option to turn off the prune calls.
--- Recently, David Eisenbud and Mike Stillman have extended it, fixing some bugs too.
--- Joel Dodge made a significant refactor of this package and extended its functionality to cover
--- more ring maps and to implement the natural bijections between a module and it's
--- pushforward.
 
 export {
     "pushFwd",
@@ -418,11 +421,11 @@ end
 -------------------
 
 restart
-uninstallPackage"PushForward"
+uninstallPackage "PushForward"
+
 restart
-installPackage"PushForward"
-x = symbol x;y= symbol y;
-check PushForward
+check needsPackage "PushForward"
+installPackage "PushForward"
 viewHelp PushForward
 
 target oo == pr_0
@@ -433,3 +436,107 @@ N = B^1 ++ (B^1/(x))
 f = map(B,A)
 pushFwd(f,N)
 pushFwd f
+
+-- example bug -----------------------------------
+-- DE + MES
+
+///
+  restart
+  needsPackage "PushForward"
+
+
+  -- This one works
+  kk = ZZ/101
+  A = kk[s,t]
+  C = A[x,y,z]/(x^2, y^2, z^2)
+  phi = map(C,A)
+  f = map(C^1, A^4, phi, {{x,s*y,t*y, z}})
+  ker f
+
+  -- This one fails, degrees are screwed up.
+  kk = ZZ/101
+  A = kk[s,t]
+  B = frac A
+  C = B[x,y,z]/(x^2, y^2, z^2)
+  phi = map(C,B)
+  f = map(C^1, B^3, phi, {{x,s*y,z}})
+  ker f
+///
+
+TEST ///
+-*
+  restart
+
+  needsPackage "NoetherNormalForm"
+*-
+  needsPackage "PushForward"
+  s = symbol s; t = symbol t
+  kk = ZZ/101
+  A = frac(kk[s,t])
+  L = A[symbol a.. symbol d]/(d-t, a-s, b*c-s*t, b^2-(s/t)*c^2)
+  describe L
+  ML = pushFwd(map(L,frac A), L^1) -- dim 4, free -- FAILS
+
+  -- simpler example which fails
+  -- FIX THIS: should not create a graph ring.
+  restart
+  debug needsPackage "PushForward"
+  s = symbol s; t = symbol t
+  kk = ZZ/101
+  A = frac(kk[s,t])
+  L = A[symbol b, symbol c]/(b*c-s*t, b^2-(s/t)*c^2)
+  basis L
+  describe L
+  inc = map(L, A)
+  assert isInclusionOfCoefficientRing inc
+  assert isModuleFinite L
+  pushFwd inc
+  ML = pushFwd(map(L,frac A), L^1)
+
+  -- FIX THIS: should not create a graph ring.
+  -- FIX ME?
+  restart
+  debug needsPackage "PushForward"
+  s = symbol s; t = symbol t
+  A = QQ
+  L = A[symbol b, symbol c]/(b*c-13, b^3-c^2)
+  describe L
+  inc = map(L, A)
+  assert isInclusionOfCoefficientRing inc
+  assert isModuleFinite L
+  (LA, bas, pf) = pushFwd inc -- this works
+  pf(b^2+c^2) -- maybe a better way?
+
+
+  restart
+  debug needsPackage "PushForward"
+  s = symbol s; t = symbol t
+  kk = ZZ/101
+  A = frac(kk[s,t])
+  L = A[symbol b, symbol c]/(b^2-(s/t)*c^2 - c, c^3)
+  basis L
+  describe L
+  inc = map(L, A)
+  pushForward(inc, A^1) -- now fails...
+  pushFwd inc
+///
+
+
+///
+-- Case 1.
+-- ring map is f : A --> B = A[xs]/I, A is a polynomial ring, quotient field, basic field.
+
+///
+
+///
+    Key
+    Headline
+    Usage
+    Inputs
+    Outputs
+    Description
+        Text
+        Example
+    Caveat
+    SeeAlso
+///

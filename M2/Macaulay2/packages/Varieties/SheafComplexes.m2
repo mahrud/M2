@@ -8,12 +8,12 @@ export {
 
 -- pushforward the complex to PP^n via S/I <-- S
 -- TODO: move to Complexes?
-flattenComplex = C -> C.cache#"flattenComplex" ??= (
+liftComplex = C -> C.cache#"liftComplex" ??= (
     if instance(ring C, PolynomialRing) then return C;
     (lo, hi) := C.concentration;
     if lo === hi
-    then complex(flattenModule C_lo, Base => lo)
-    else complex applyValues(C.dd.map, flattenMorphism))
+    then complex(liftModule C_lo, Base => lo)
+    else complex applyValues(C.dd.map, liftMorphism))
 
 clearHom = (M, N) -> (
     H := youngest(M.cache.cache, N.cache.cache);
@@ -159,8 +159,8 @@ RHom(Complex,       Complex) := Complex => (C, D) -> (
     assertSameVariety(C, D);
     if not instance(ring module C, PolynomialRing) then
         error "RHom: intrinsic Ext over quotient coordinate rings is not implemented";
-    M := flattenComplex module C;
-    N := flattenComplex module D;
+    M := liftComplex module C;
+    N := liftComplex module D;
     R := ring M;
     if not isAffineRing R
     then error "expected sheaves on a variety over a field";
@@ -168,7 +168,7 @@ RHom(Complex,       Complex) := Complex => (C, D) -> (
     (loH, hiH) := concentration H;
     L := for i from loH to hiH list dim H_i;
     l := max L;
-    Resns := for i from loH to hiH list resolution flattenModule H_i;
+    Resns := for i from loH to hiH list resolution liftModule H_i;
     P := for i in Resns list length i;
     p := max P;
     n := dim ring (H_loH) - 1;
@@ -192,8 +192,8 @@ RHom(Complex, Complex,       ZZ) := Complex => (C, D, d) -> (
     assertSameVariety(C, D);
     if not instance(ring module C, PolynomialRing) then
         error "RHom: intrinsic Ext over quotient coordinate rings is not implemented";
-    M := flattenComplex module C;
-    N := flattenComplex module D;
+    M := liftComplex module C;
+    N := liftComplex module D;
     R := ring M;
     if not isAffineRing R
     then error "expected sheaves on a variety over a field";
@@ -201,7 +201,7 @@ RHom(Complex, Complex,       ZZ) := Complex => (C, D, d) -> (
     (loH, hiH) := concentration H;
     L := for i from loH to hiH list dim H_i;
     l := max L;
-    Resns := for i from loH to hiH list resolution flattenModule H_i;
+    Resns := for i from loH to hiH list resolution liftModule H_i;
     P := for i in Resns list length i;
     p := max P;
     n := dim ring (H_loH) - 1;
@@ -216,8 +216,8 @@ Ext(ZZ, SheafOfRings,  Complex) := Complex => opts -> (m, O, D) -> Ext(m, O^1, D
 Ext(ZZ, CoherentSheaf, Complex) := Complex => opts -> (m, C, D) -> (
     --if not instance(variety C, ProjectiveVariety)
     --then error "expected sheaves on a projective variety";
-    M := flattenModule module C;
-    N := flattenComplex module D;
+    M := liftModule module C;
+    N := liftComplex module D;
     R := ring M;
     z := degree 1_R;
     if not isAffineRing R
@@ -226,7 +226,7 @@ Ext(ZZ, CoherentSheaf, Complex) := Complex => opts -> (m, C, D) -> (
     (loH, hiH) := concentration H;
     L := for i from loH to hiH list min(dim H_i,m);
     l := max L;
-    Resns := for i from loH to hiH list resolution flattenModule H_i;
+    Resns := for i from loH to hiH list resolution liftModule H_i;
     P := for i in Resns list length i;
     p := max P;
     n := dim ring (H_loH) - 1;

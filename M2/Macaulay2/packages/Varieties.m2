@@ -11,8 +11,8 @@
 ---------------------------------------------------------------------------
 newPackage(
     "Varieties",
-    Date     => "March 14 2025",
-    Version  => "0.4",
+    Date     => "04 March 2025",
+    Version  => "0.5",
     Keywords => { "Algebraic Geometry", "Homological Algebra" },
     Headline => "routines for working with affine and projective varieties and coherent sheaves on them",
     Authors  => {
@@ -864,7 +864,7 @@ Node
     @HREF{"https://aimath.org/pastworkshops/macaulay2efie.html", "workshop"}@ at the
     @HREF{"https://aimath.org", "American Institute of Mathematics"}@ in September 2023.
   Contributors
-    @HREF("https://www3.nd.edu/~craicu/", "Claudiu Raicu")@ contributed to the development of this package.
+    @HREF("https://academicweb.nd.edu/~craicu/", "Claudiu Raicu")@ contributed to the development of this package.
   SeeAlso
     "Schubert2::Schubert2"
     "GKMVarieties::GKMVarieties"

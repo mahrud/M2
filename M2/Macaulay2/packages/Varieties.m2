@@ -280,13 +280,15 @@ hilbertPolynomial ProjectiveVariety := opts -> X -> hilbertPolynomial(OO_X^1, op
 -- But, for example, this function also gives the topological Euler characteristic if X has quotient singularities
 -- and the characteristic is zero.
 euler ProjectiveVariety := ZZ => X -> (
-    n := dim X;
-    output := 0;
-    for i from 0 when 2*i < n do output = output + 2*(-1)^i * euler reflexiveDifferentials(i, X);
-    if even n then (
-	halfn := n//2;
-	output = output + (-1)^halfn * euler reflexiveDifferentials(halfn, X));
-    output)
+    d := dim X;
+    m := d // 2;
+    -- alternative but slower definition in terms computing using Hodge numbers:
+    -- sum(0 .. d, j -> hh^(j,j) X + 2 * sum(0 .. j-1, i -> (-1)^(i+j) * hh^(i,j) X)))
+    L := for i from 0 when 2 * i < d list (
+        (-1)^i * euler reflexiveDifferentials(i, X));
+    -- all terms are paired, except for the middle term when d is even
+    2 * sum L + if odd d then 0 else (
+        (-1)^m * euler reflexiveDifferentials(m, X)))
 eulers ProjectiveVariety := X -> eulers ring X
 
 irrelevantIdeal = method()

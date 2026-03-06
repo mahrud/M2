@@ -1,3 +1,10 @@
+TEST /// -- count finite affine global sections independently of the grading
+  R = QQ[x,y, Degrees => {2,3}];
+  F = sheaf(Spec R, R^1/(x,y));
+  assert(hh^0 F == 1);
+  assert(hh^0 sheaf(Spec QQ, QQ^2) == 2);
+///
+
 TEST /// -- c.f. https://github.com/Macaulay2/M2/issues/1358
   R = QQ[x,y,z]
   I = ideal(z^2-y,y*z-x,y^2-x*z)

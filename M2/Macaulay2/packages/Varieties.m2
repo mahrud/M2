@@ -396,7 +396,7 @@ isSmooth ProjectiveVariety := options singularLocus >> o -> X -> (
 -- Subpackages
 -----------------------------------------------------------------------------
 
-load "./Varieties/Sheaves.m2"
+load "./Varieties/CoherentSheaves.m2"
 load "./Varieties/Functors.m2"
 load "./Varieties/SheafMaps.m2"
 if HomologicalAlgebraPackage === "Complexes" then

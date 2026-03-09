@@ -370,8 +370,8 @@ jacobianIdeal = (opts, R) -> R.cache.jacobianIdeal ??= (
     c := codim(R, Generic => true);
     f := presentation R;
     m := jacobian f;
-    -- in characteristic zero, J already contains f,
-    -- but not necessarily in characteristic p > 0.
+    -- In some situations, such as projective hypersurfaces in characteristic zero,
+    -- J already contains ideal f, but that is not true in general.
     -- TODO: is it better to compute minors over R or S?
     J := minors(c, m, opts);
     J + ideal f)

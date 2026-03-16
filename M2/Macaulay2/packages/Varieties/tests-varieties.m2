@@ -1,3 +1,13 @@
+TEST /// -- accept weighted projective stack shorthand over QQ
+scan({ProjectiveStack(1,2,3), ProjectiveSpace(1,2,3),
+        ProjectiveStack_(ZZ/101)(1,2,3), ProjectiveSpace_(ZZ/101)(1,2,3)}, X -> (
+      assert(dim X == 2);
+      assert(degrees ring X == {{1},{2},{3}});
+      ));
+  assert(coefficientRing ring ProjectiveStack(1,2,3) === QQ);
+  assert(dim(ProjectiveSpace^2) == 2);
+///
+
 TEST /// -- twisted global section module
   ringP3 = ZZ/101[x_0..x_3]
   ringP1 = ZZ/101[s,t]
@@ -96,6 +106,7 @@ prune dual canonicalBundle X === OO_X(3)
 -- vector bundle on a curve, e.g. to create Hirzebruch surfaces
 restart
 debug Core
+PP = ProjectiveSpace
 kk = QQ
 C = PP_kk^1 -- a curve
 S = ring C
@@ -109,6 +120,11 @@ PP_QQ^2
 PP_QQ^{1,2}
 PP_QQ(1,2,3)
 PP sheaf_C S^{0,-3}
+
+-- TODO: should these error?
+PP 4
+PP{1,2,3}
+PP^(1,2,3)
 
 -- TODO: speed this up
 -- https://groups.google.com/g/macaulay2/c/q64H_WLg5Uc/m/D_IRGdL2xCQJ

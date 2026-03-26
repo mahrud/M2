@@ -77,7 +77,7 @@ export {
     "sheafHom",
     "tangentSheaf",
     "cotangentSheaf",  "Ω" => "cotangentSheaf",
-    "canonicalBundle", "ω" => "canonicalBundle",
+    "canonicalBundle", "canonicalSheaf", "ω" => "canonicalSheaf",
     "idealSheaf",
     "irrelevantIdeal",
     "isProjective",

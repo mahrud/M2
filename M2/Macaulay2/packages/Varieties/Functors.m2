@@ -122,7 +122,7 @@ twistedGlobalSectionsModule = (F, bound) -> (
     N' := currentModuleBaseRing F; -- This is N as an R1-module.
     S := ring N'; -- This is a graded polynomial ring.
     degs := flatten degrees S; -- This is a list of the form {1,9,15,22}, say.
-    n := #degs; -- So P = Proj R1 has dimension n-1.
+    n := #degs; -- So P = Proj S has dimension n-1.
     sumOfWeights := fold(plus, degs); -- This is sum_i |x_i|, where S = k[x_0,...,x_(n-1)].
     S.cache ??= new MutableHashTable;
     w := S.cache.Dualizing ??= S^{-sumOfWeights};

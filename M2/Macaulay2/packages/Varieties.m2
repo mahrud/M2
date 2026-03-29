@@ -78,6 +78,7 @@ export {
     "tangentSheaf",
     "cotangentSheaf",  "Ω" => "cotangentSheaf",
     "canonicalBundle", "canonicalSheaf", "ω" => "canonicalSheaf",
+    "dualizingSheaf",
     "idealSheaf",
     "irrelevantIdeal",
     "isProjective",

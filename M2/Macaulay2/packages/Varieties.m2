@@ -91,6 +91,7 @@ export {
     "currentModuleBaseRing",
     -- Functors
     "hh", -- TODO: should this be defined in Core?
+    "ext",
     "OO",
     "directImage",
     -- Symbols
@@ -120,7 +121,7 @@ importFrom_Core {
     "addHook", "tryHooks",
     "liftModule", "liftMorphism",
     "isMorphism", "isAbelianCategory",
-    "BinaryPowerMethod",
+    "BinaryPowerMethod", "truncateSeries",
     }
 
 -- pushFwd is used in directImage in Functors.m2

@@ -10,6 +10,18 @@ TEST /// -- reject ambient Ext results for intrinsic RHom on quotients
   assert(try (RHom(F,F,0); false) else true);
 ///
 
+TEST /// -- honor Degree in hypercohomology of complexes
+  R = QQ[x,y];
+  C = complex R;
+  assert(hh^0(C, Degree => 2) == 3);
+  scan(0..1, p -> scan({-3,2}, a -> (
+      assert(hh^p(C, Degree => a) == hh^p C(a));
+      assert(hh^p(C, -4, 4, Degree => a) == hh^p(C(a), -4, 4));
+      D := C(a);
+      assert(toString hh^p(C(*), Degree => a) == toString hh^p(D(*)));
+      )));
+///
+
 TEST ///
   -- tests for Euler sequence
   S = QQ[x,y,z]

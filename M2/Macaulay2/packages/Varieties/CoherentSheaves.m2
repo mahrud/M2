@@ -33,11 +33,11 @@ sheaf Variety        := SheafOfRings =>  X     -> sheaf(X, ring X)
 
 sheaf(Variety, Ring) := SheafOfRings => (X, R) -> (
     if ring X =!= R then error "sheaf: expected ring of the variety";
-    X.cache.sheaf ??= new SheafOfRings from { symbol variety => X, symbol ring => R, symbol cache => new CacheTable };
-    -- this is here to get RingElement * Complex to work, but there may be a better way
-    -- e.g. should we define Section as the parent of SheafOfRings?
-    promote(Thing, X.cache.sheaf) := Thing => (x, O) -> promote(x, ring variety O);
-    X.cache.sheaf)
+    X.cache.sheaf ??= (
+        O := new SheafOfRings from { symbol variety => X, symbol ring => R, symbol cache => new CacheTable };
+        promote(Number, O) := promote(RingElement, O) := RingElement => (x, O) -> promote(x, ring variety O);
+        promote(SheafMap, O) := promote(SheafMap, R) := SheafMap => baseChange;
+        O))
 
 -- twists don't make sense on an affine variety, so we forcefully remove them
 dehomogenizeMatrix = f -> (R := ring f; map(R^(numRows f), R^(numColumns f), f))
@@ -280,6 +280,13 @@ tensor(CoherentSheaf, CoherentSheaf) := CoherentSheaf => {} >> opts -> (F, G) ->
     T)
 CoherentSheaf ** CoherentSheaf := CoherentSheaf => (F, G) -> sheaf(F.variety, F.module ** G.module)
 CoherentSheaf^** ZZ            := CoherentSheaf => (F, n) -> sheaf(F.variety, F.module ^** n)
+
+-- base change, extension of scalars, etc.
+baseChange = method()
+CoherentSheaf ** Ring := baseChange(CoherentSheaf, Ring) := CoherentSheaf => (F, R) -> baseChange(F, sheaf R)
+CoherentSheaf ** SheafOfRings := baseChange(CoherentSheaf, SheafOfRings) := CoherentSheaf => (F, O) ->
+    if O.variety === variety F then F else sheaf(O.variety, (module F) ** O.ring)
+SheafOfRings ** CoherentSheaf := Ring ** CoherentSheaf := CoherentSheaf => (R, F) -> baseChange(F, R)
 
 -- multilinear ops
 determinant        CoherentSheaf  := CoherentSheaf => o ->     F  -> exteriorPower(rank F, F, o)

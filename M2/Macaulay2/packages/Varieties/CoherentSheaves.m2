@@ -484,10 +484,10 @@ hilbertPolynomial(Variety, Ideal)         := o -> (X, I) -> hilbertPolynomial(X,
 hilbertPolynomial(Variety, CoherentSheaf) := o -> (X, F) -> (
     error "variety does not have a method for computing Hilbert polynomial")
 hilbertPolynomial          CoherentSheaf  := o ->     F  -> hilbertPolynomial(F.variety, module F, o)
-hilbertPolynomial(Variety, SheafOfRings)  := o -> (X, O) -> degree O^1
-hilbertPolynomial          SheafOfRings   := o ->     O  -> degree O^1
+hilbertPolynomial(Variety, SheafOfRings)  := o -> (X, O) -> hilbertPolynomial(X, O^1, o)
+hilbertPolynomial          SheafOfRings   := o ->     O  -> hilbertPolynomial(O^1, o)
 
-hilbertFunctionRing = memoize(() -> QQ(monoid [getSymbol "i"]))
+importFrom_Core "hilbertFunctionRing"
 
 -- The Hilbert polynomial of a closed subspace X of a weighted projective space, or of a coherent sheaf F on X. Namely,
 -- for X = Proj R2 such that R2 has generators in degrees a_0,...,a_(n-1), chi(X, F(i)) is a quasipolynomial in i:
@@ -529,18 +529,6 @@ hilbertPolynomial(ProjectiveVariety, CoherentSheaf) := opts -> (X, F) -> (
 	    i := (hilbertFunctionRing())_0;
 	    substitute(F.cache.hilbertPolynomial, {i => i+shift}))); -- This is the Hilbert polynomial of F(shift), in Q[i].
     if isStandardGraded ring module F and opts.Projective then projectiveHilbertPolynomial(output) else output)
-
--- Translate an integer-valued polynomial in Q[i] to a ProjectiveHilbertPolynomial.
-projectiveHilbertPolynomial RingElement := ProjectiveHilbertPolynomial => poly -> (
-    if poly == 0 then new ProjectiveHilbertPolynomial from {}
-    else (
-	n := first degree poly; -- Here "degree poly" would be of the form {n}.
-	i := (ring poly)_0;
-	c := coefficient(i^n, poly);
-	if n === 0 then lift(c, ZZ) * projectiveHilbertPolynomial(0, 0)
-	else
-	lift(c * n!, ZZ) * projectiveHilbertPolynomial(n, 0) + projectiveHilbertPolynomial(poly-c*fold(times, apply(n, k -> i + k + 1)))))
--- That "fold" gives the polynomial (i+1)(i+2)...(i+n) in QQ[i], assuming that n > 0.
 
 -- The Hilbert polynomial of a weighted projective space (not the Hilbert function, despite the name).
 -- Namely, for P = Proj R1 such that R1 is a polynomial ring with generators in degrees a_0,...,a_(n-1),

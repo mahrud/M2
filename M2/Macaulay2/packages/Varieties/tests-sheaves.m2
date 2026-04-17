@@ -5,6 +5,15 @@ TEST /// -- count finite affine global sections independently of the grading
   assert(hh^0 sheaf(Spec QQ, QQ^2) == 2);
 ///
 
+TEST /// -- compute Hilbert polynomials of structure sheaves
+  X = Proj QQ[x,y,z];
+  assert(hilbertPolynomial OO_X == hilbertPolynomial X);
+  assert(hilbertPolynomial(X, OO_X) == hilbertPolynomial X);
+  assert(hilbertPolynomial(OO_X, Projective => false) == hilbertPolynomial(X, Projective => false));
+  X = Proj QQ[a,b, Degrees => {2,3}];
+  assert(hilbertPolynomial OO_X == hilbertPolynomial X);
+///
+
 TEST /// -- sheaves on affine and projective varieties
   debug Varieties
   R = QQ[x,y,z]

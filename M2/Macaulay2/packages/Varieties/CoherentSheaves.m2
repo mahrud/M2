@@ -211,7 +211,7 @@ pdim    CoherentSheaf := F -> tryHooks((pdim,  CoherentSheaf), F, pdim  @@ modul
 -- These work correctly even for multigraded rings. E.g., you can write F(2) if the ring is singly graded, or F(2,3) if it is doubly graded.
 SheafOfRings(ZZ)  := SheafOfRings List   := SheafOfRings Sequence := CoherentSheaf => (O, a) -> O^1(a)
 SheafOfRings ^ ZZ := SheafOfRings ^ List := CoherentSheaf => (O, n) -> (
-    if n === 1 and O.?cache then O.cache.sheaf ??= sheaf(O.variety, module O.ring)
+    if n === 1 then sheaf(O.variety, module O.ring)
     else sheaf(O.variety, (ring variety O)^n))
 
 

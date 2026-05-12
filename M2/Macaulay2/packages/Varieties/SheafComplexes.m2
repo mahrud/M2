@@ -232,7 +232,7 @@ toString   SumOfTwistsComplex := toString @@ expression
 hh(ZZ, Complex) := ZZ => opts -> (cohodeg, C) -> (
     if opts.Degree != 0 then C = C(opts.Degree);
     R2 := ring module C;
-    M := flattenComplex module C;
+    M := liftComplex module C;
     R1 := ring M; -- R1 is a graded polynomial ring, and M is a complex of graded R1-modules that represents the complex C of sheaves.
     if degreeLength R1 =!= 1 then error "expected degree length 1";
     degs := flatten degrees R1; -- This is a list of the form {1,9,15,22}.
@@ -280,7 +280,7 @@ hh(ZZ, Complex, ZZ, ZZ) := RingElement => opts -> (cohodeg, C, b1, b2) -> (
     if not instance(b1, ZZ) or not instance(b2, ZZ) or b1>b2 then (
 	error "the input should be in the form hh^i(C,b1,b2), with C a complex of sheaves and b1 <= b2 integers");
     R2 := ring module C;
-    M := flattenComplex module C;
+    M := liftComplex module C;
     R1 := ring M; -- R1 is a graded polynomial ring, and M is a complex of graded R1-modules that represents the complex C of sheaves.
     if degreeLength R1 =!= 1 then error "expected degree length 1";
     A := degreesRing R1; -- This is a ring of the form "ZZ[T]" (meaning Z[T,T^(-1)]).
@@ -342,7 +342,7 @@ hh(ZZ, SumOfTwistsComplex) := Sequence => opts -> (cohodeg, sumoftwists) -> (
     if opts.Degree != 0 then C = C(opts.Degree);
     -- Let's not cache whether C was defined as a twist.
     R2 := ring module C;
-    M := flattenComplex module C;
+    M := liftComplex module C;
     R1 := ring M; -- R1 is a graded polynomial ring, and M is a complex of graded R1-modules that represents the complex C of sheaves.
     if degreeLength R1 =!= 1 then error "expected degree length 1";
     hft := heft R1;

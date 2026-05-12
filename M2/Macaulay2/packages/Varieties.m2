@@ -130,8 +130,6 @@ needsPackage "PushForward"
 -----------------------------------------------------------------------------
 
 -- FIXME
-flattenMorphism = liftMorphism
-flattenModule   = liftModule
 
 -----------------------------------------------------------------------------
 -- Variety, etc. type declarations and basic constructors

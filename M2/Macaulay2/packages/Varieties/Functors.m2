@@ -3,8 +3,16 @@
 -- helpers for sheaf cohomology
 -----------------------------------------------------------------------------
 
--- TODO: should this also check that the variety is of finite type over the field?
-checkVariety = (X, F) -> (
+-- FIXME: a kludge to allow the package to load with OldChainComplexes
+if HomologicalAlgebraPackage =!= "Complexes" then (
+    protect Concentration;
+    freeResolution = res;
+    koszulComplex = x -> notImplemented();
+    liftComplex = x -> notImplemented();
+    )
+
+-- TODO: should this also check that the variety is finite type over the field?
+checkVariety := (X, F) -> (
     if not X === variety F     then error "expected coherent sheaf over the same variety";
     if not isAffineRing ring X then error "expected a variety defined over a field";
     )

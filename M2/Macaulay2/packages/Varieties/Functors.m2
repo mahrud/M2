@@ -48,12 +48,12 @@ degreeList = M -> (
     -- gives the exponents of the numerator of reduced Hilbert series of M
     if dim M > 0 then error "expected module of finite length";
     R2 := ring M; -- This should be singly graded.
-    deglist := flatten degrees R2;
+    deglist := degrees R2;
     n := numgens R2;
     H := poincare M; -- The Hilbert series of M is (poincare M)/(product_i (1 - T^(a_i))),
     -- where a_0,...,a_(n-1) are the degrees of the generators of R2, as positive integers.
-    T := (ring H)_0;
-    H = H // fold(times, apply(n, i -> 1-T^(deglist#i)));
+    T := ring H;
+    H = H // product(n, i -> 1 - T_(deglist#i));
     exponents H / first)
 
 -- quotienting by the local cohomology H_m^0(M) to "saturate" M
@@ -129,9 +129,9 @@ twistedGlobalSectionsModule = (F, bound) -> (
     N := target quot;
     N' := currentModuleBaseRing F; -- This is N as an S-module.
     S := ring N'; -- This is a graded polynomial ring.
-    degs := flatten degrees S; -- This is a list of the form {1,9,15,22}, say.
+    degs := degrees S; -- This is a list of the form {{1},{9},{15},{22}}, say.
     n := #degs; -- So P = Proj S has dimension n-1.
-    sumOfWeights := fold(plus, degs); -- This is sum_i |x_i|, where S = k[x_0,...,x_(n-1)].
+    sumOfWeights := first sum degs; -- This is sum_i |x_i|, where S = k[x_0,...,x_(n-1)].
     S.cache ??= new MutableHashTable;
     w := S.cache.Dualizing ??= S^{-sumOfWeights};
     -- We fix the dualizing module w, as a graded S-module. As a result, Macaulay2 automatically remembers Ext^j(M, w)
@@ -176,8 +176,7 @@ twistedGlobalSectionsModule = (F, bound) -> (
 	else (p + bound, p + bound, N));
     G := minimalPresentation target(
 	-- TODO: substitute with appropriate irrelevant ideal here
-	-- TODO: separate as a helper function
-	M2gens := apply(n, i -> ((S_i)^-((-p)//degs#i)));
+	M2gens := apply(n, i -> ((S_i)^-((-p)//degs#i#0)));
 	-- That is, the list M2gens consists of each variable x_i to the power roundup(p/a_i).
 	BpS := ideal M2gens; -- This is the ideal Ip of the form (x_0^(b_0),x_1^(b_1),...,x_(n-1)^(b_(n-1)))
 	-- in the polynomial ring S, viewed as an S-module. In practice, considering this ideal
@@ -276,9 +275,9 @@ hh(ZZ, CoherentSheaf) := ZZ => opts -> (cohodeg, F) -> (
     -- In particular, we have arranged that M has no m-torsion (where m is the maximal ideal R1_(>0)).
     A := degreesRing R1; -- This is a ring of the form "ZZ[T]" (meaning Z[T,T^(-1)]).
     T := A_0; -- This is the variable in the ring A.
-    degs := flatten degrees R1; -- This is a list of the form {1,9,15,22}.
+    degs := degrees R1; -- This is a list of the form {{1},{9},{15},{22}}.
     n := #degs; -- So P = Proj R1 has dimension n-1.
-    sumOfWeights := fold(plus, degs); -- This is the sum of the weights, that is, n+sigma in Symonds's notation,
+    sumOfWeights := first sum degs; -- This is the sum of the weights, that is, n+sigma in Symonds's notation,
     -- for P = P^{n-1}(a_0,...,a_(n-1)).
     R1.cache ??= new MutableHashTable;
     ww := R1.cache.Dualizing ??= R1^{-sumOfWeights};
@@ -344,9 +343,9 @@ hh(ZZ, CoherentSheaf, ZZ, ZZ) := RingElement => opts -> (cohodeg, F, b1, b2) -> 
     -- In particular, we have arranged that M has no m-torsion (where m is the maximal ideal R1_(>0)).
     A := degreesRing R1; -- This is a ring of the form "ZZ[T]" (meaning Z[T,T^(-1)]).
     T := A_0; -- This is the variable in the ring A.
-    degs := flatten degrees R1; -- This is a list of the form {1,9,15,22}.
+    degs := degrees R1; -- This is a list of the form {{1},{9},{15},{22}}.
     n := #degs; -- So P = Proj R1 has dimension n-1.
-    sumOfWeights := fold(plus, degs); -- This is the sum of the weights, that is, n+sigma in Symonds's notation,
+    sumOfWeights := first sum degs; -- This is the sum of the weights, that is, n+sigma in Symonds's notation,
     -- for P = P^{n-1}(a_0,...,a_(n-1)).
     R1.cache ??= new MutableHashTable;
     ww := R1.cache.Dualizing ??= R1^{-sumOfWeights};
@@ -456,9 +455,9 @@ hh(ZZ, SumOfTwists) := Sequence => opts -> (cohodeg, sumoftwists) -> (
     B := newRing(A,Variables=>{U},MonomialOrder=>{MonomialSize=>32,Weights=>{-1},GroupLex=>1,Position=>Up},Inverses=>true);
     U = B_0;
     -- Thus B is a ring of the form "ZZ[U]" (meaning Z[U,U^(-1)]). We think of U as meaning T^(-1).
-    degs := flatten degrees R1; -- This is a list of the form {1,9,15,22}.
+    degs := degrees R1; -- This is a list of the form {{1},{9},{15},{22}}.
     n := #degs; -- So P = Proj R1 has dimension n-1.
-    sumOfWeights := fold(plus, degs); -- This is the sum of the weights, that is, n+sigma in Symonds's notation,
+    sumOfWeights := first sum degs; -- This is the sum of the weights, that is, n+sigma in Symonds's notation,
     -- for P = P^{n-1}(a_0,...,a_(n-1)).
     R1.cache ??= new MutableHashTable;
     w := R1.cache.Dualizing ??= R1^{-sumOfWeights};
@@ -671,7 +670,7 @@ cohomologyDirect = {Print => true} >> opts -> (cohodeg, S) -> (
     output := 0;
     degs := flatten degrees R1; -- This is a list of the form {1,9,15,22}, say.
     n := #degs; -- So P = Proj R1 has dimension n-1.
-    sumOfWeights := fold(plus, degs);
+    sumOfWeights := sum degs;
     -- Thus sumOfWeights = sum_i |x_i|, where R1 = k[x_0,...,x_(n-1)].
     bettitable := betti res(N', LengthLimit => n-cohodeg); -- The Betti numbers of the minimal resolution ... -> F_1 -> F_0 -> N' -> 0,
     -- correct out to F_{n-cohodeg}.
@@ -750,7 +749,7 @@ cohomologyDirect = {Print => true} >> opts -> (cohodeg, S) -> (
 	    -- because Macaulay2 would have to convert the Ext module from a subquotient module to a quotient.
 	    M2matrixR2 := M2matrix ** R2; -- This is the row matrix (x_0^b_0,...,x_(n-1)^b_(n-1)) over R2.
 	    K := koszulComplex(M2matrixR2, Concentration => (n-cohodeg-2, n-cohodeg));
-	    Torshift := fold(plus, apply(M2gens, i -> first degree i)); -- This is sum |x_i^b_i|.
+	    Torshift := first sum(M2gens, degree); -- This is sum |x_i^b_i|.
 	    output = R2^{Torshift} ** HH_(n-cohodeg-1)(K ** N);
 	    -- output = truncate(twist, output);
 	    -- One might prefer to truncate at twist. As it is, we output a module that is only known
@@ -832,7 +831,7 @@ localCohomology = (i, F, b) -> (
     R1 := ring M; -- R1 is a graded polynomial ring, and M is a simplified R1-module that represents the sheaf F.
     degs := degrees R1;
     n := #degs; -- So P = Proj R1 has dimension n-1.
-    sumOfWeights := first fold(plus, degs);
+    sumOfWeights := first sum degs;
     -- Thus sumOfWeights = sum_i |x_i|, where R1 = k[x_0,...,x_(n-1)].
     -- Note that degrees R1 should be a list of the form {{1},{9},{15},{22}}, hence the "first".
     --
@@ -1048,7 +1047,7 @@ degreeBound = (m, D, b) -> (
     R1 := ring D; -- This should be a singly graded algebra.
     degs := flatten degrees R1; -- This is a list of the form {1,9,15,22}, say.
     n := #degs; -- So P = Proj R1 has dimension n-1.
-    sumOfWeights := fold(plus, degs);
+    sumOfWeights := sum degs;
     -- Thus sumOfWeights = sum_i |x_i|, where R1 = k[x_0,...,x_(n-1)].
     bettitable := betti freeResolution(D', LengthLimit => n - m - min D');
     -- The Betti numbers of the minimal free resolution ... -> F_(1 + min D') -> F_(min D') -> 0 of D'
@@ -1134,7 +1133,7 @@ Ext(ZZ, CoherentSheaf, SumOfTwists) := Module => opts -> (m, F, S) -> (
 	    -- That is, the list M2gens consists of each variable x_i to the power b_i := roundup(e/a_i).
 	    koszulRes := (koszulComplex(M2gens, Concentration => (max(0, n-m-2), n-1)))[n-1];
 	    -- Thus koszulRes is in homological degrees 0, -1, ..., -min(n-1, m+1).
-	    Torshift := fold(plus, apply(M2gens, i -> first degree i)); -- This is sum_i a_i b_i, which is at least ne.
+	    Torshift := first sum(M2gens, degree); -- This is sum_i a_i b_i, which is at least ne.
 	    E = (HH^m(koszulRes ** HomMN))(Torshift));
 	-- The map Ext^m_R2(M2 tensor_(R1) R2, Hom(Mres, N)) -> Ext^m_X(F, G(*)) is an isomorphism in graded degrees >= b,
 	-- and so we will return the first module. We don't truncate or prune it; truncating can be slow,

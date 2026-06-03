@@ -129,10 +129,6 @@ needsPackage "PushForward"
 -- Local utilities
 -----------------------------------------------------------------------------
 
-checkRing = A -> (
-    -- TODO: make this unnecessary
-    if not degreeLength A === 1 then error "expected degreeLength of ring to be 1")
-
 -- FIXME
 flattenMorphism = liftMorphism
 flattenModule   = liftModule
@@ -228,6 +224,9 @@ ProjectiveVariety Array := ProjectiveVariety => (X, M) -> Proj((ring X) M)
 isStandardGraded = R -> unique degrees R === {{1}}
 -- true for a singly graded rings with positive grading
 isWeightedZZGraded = R -> degreeLength R === 1 and min flatten degrees R > 0
+
+assertStandardGraded   = R -> if isStandardGraded   R then R else error "expected a subvariety of the projective space"
+assertWeightedZZGraded = R -> if isWeightedZZGraded R then R else error "expected a substack of a weighted projective space"
 
 -- Note: this can be specialized for other types of varieties.
 isWellDefined Variety := X -> (
@@ -382,14 +381,15 @@ singularLocus ProjectiveVariety := ProjectiveVariety => opts -> X -> (
     -- For a subspace X of a weighted projective space, this describes the locus
     -- where X is not smooth as a stack over k. Thus, the coarse moduli space of X is "quasi-smooth" outside
     -- singularLocus X, and in particular it has at most cyclic quotient singularities there.
-    checkRing(S := ring presentation(R := ring X)); -- We check that the ring is singly graded.
+    R := assertWeightedZZGraded ring X;
+    S := ring presentation R;
     -- jacobianIdeal lives in the ambient polynomial ring S and already
     -- contains the presentation ideal of R, so the quotient is taken over S.
     Proj(S / saturate jacobianIdeal(opts, R)))
 
 isSmooth     AffineVariety := options singularLocus >> o -> X -> 1 == ideal singularLocus(X, o)
 isSmooth ProjectiveVariety := options singularLocus >> o -> X -> (
-     checkRing ring presentation(R := ring X); -- We check that the ring is singly graded.
+     R := assertWeightedZZGraded ring X;
      -- The singular locus of X is empty if the corresponding locus in the affine cone has dimension at most 0.
      -- We don't need to saturate the corresponding ideal, for this purpose.
      dim jacobianIdeal(o, R) <= 0)

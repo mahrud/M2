@@ -953,7 +953,8 @@ minimalPresentation CoherentSheaf := prune CoherentSheaf := CoherentSheaf => opt
 		H := minimalPresentation F.cache.Twist#1; -- Here F.cache.Twist#1 is the original sheaf E.
 		Gmap := (H.cache.pruningMap)(shift);
 		-- We mainly record F.cache.TorsionFree (as a quotient of F.module) for use in SheafMaps.m2.
-		F.cache.TorsionFree = ((F.cache.Twist#1).cache.TorsionFree)(shift))
+		F.cache.TorsionFree = ((F.cache.Twist#1).cache.TorsionFree)(shift);
+	        F.cache.GlobalSectionLimit = -shift + (F.cache.Twist#1).cache.GlobalSectionLimit)
 	    -- Now F was not defined as a twist. This is the default algorithm.
 	    else (
 		if not F.cache.?SaturationMap then HH^0(F(>=0), Degree => NonPrint);

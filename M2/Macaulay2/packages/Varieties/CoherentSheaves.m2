@@ -33,7 +33,7 @@ sheaf Variety        := SheafOfRings =>  X     -> sheaf(X, ring X)
 
 sheaf(Variety, Ring) := SheafOfRings => (X, R) -> (
     if ring X =!= R then error "sheaf: expected ring of the variety";
-    X.cache.sheaf ??= new SheafOfRings from { symbol variety => X, symbol ring => R };
+    X.cache.sheaf ??= new SheafOfRings from { symbol variety => X, symbol ring => R, symbol cache => new CacheTable };
     -- this is here to get RingElement * Complex to work, but there may be a better way
     -- e.g. should we define Section as the parent of SheafOfRings?
     promote(Thing, X.cache.sheaf) := Thing => (x, O) -> promote(x, ring variety O);
@@ -209,7 +209,9 @@ pdim    CoherentSheaf := F -> tryHooks((pdim,  CoherentSheaf), F, pdim  @@ modul
 -- TODO: sheaf should dehomogenize modules on Affine varieties
 -- These work correctly even for multigraded rings. E.g., you can write F(2) if the ring is singly graded, or F(2,3) if it is doubly graded.
 SheafOfRings(ZZ)  := SheafOfRings List   := SheafOfRings Sequence := CoherentSheaf => (O, a) -> O^1(a)
-SheafOfRings ^ ZZ := SheafOfRings ^ List := CoherentSheaf => (O, n) -> sheaf(O.variety, (ring variety O)^n)
+SheafOfRings ^ ZZ := SheafOfRings ^ List := CoherentSheaf => (O, n) -> (
+    if n === 1 and O.?cache then O.cache.sheaf ??= sheaf(O.variety, module O.ring)
+    else sheaf(O.variety, (ring variety O)^n))
 
 
 -- If a coherent sheaf is defined as a twist, say G = F(a), then we remember the original sheaf, so we can reuse cached information about it.

@@ -418,6 +418,9 @@ euler CoherentSheaf := ZZ => F -> (
 
 euler SheafOfRings := ZZ => O -> euler O^1
 
+addHook((euler, Module), Strategy => Varieties, M ->
+    if M.ring.?variety and not isStandardGraded M.ring then return try euler sheaf(M.ring.variety, M))
+
 -- Compute the Euler characteristic of all twists in a range of integers [b1,b2]
 -- of a coherent sheaf F on a closed subspace of a weighted projective space.
 -- We return sum_(c=b1)^b2 chi(X, F(c))T^c in the "degree ring" of R1, which should be of the form "ZZ[T]" (meaning Z[T,T^(-1)]).

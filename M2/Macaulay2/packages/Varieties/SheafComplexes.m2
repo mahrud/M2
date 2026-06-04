@@ -754,7 +754,10 @@ Ext(ZZ, CoherentSheaf, Complex) := Complex => opts -> (m, C, D) -> (
 	a := max for i from 0 to length(Resns)-1 list max apply(n - L_i .. P_i, j-> (max degrees (Resns_i)_j)#0 - j);
 	r := a - l + 1;
 	M = truncate(r, M, MinimalGenerators => false));
-    complex applyValues(D.dd.map, f -> part(z, Ext^m(M, matrix f, opts))))
+    (loD, hiD) := concentration D;
+    if loD === hiD
+    then complex(part(z, Ext^m(M, D_loD, opts)), Base => loD)
+    else complex applyValues(D.dd.map, f -> part(z, Ext^m(M, matrix f, opts))))
 
 -- The following would be faster than the current function. It is omitted for now, because
 -- it is not obviously functorial. But it could be combined with functorial constructions,

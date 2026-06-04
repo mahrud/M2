@@ -14,6 +14,16 @@ TEST /// -- compute Hilbert polynomials of structure sheaves
   assert(hilbertPolynomial OO_X == hilbertPolynomial X);
 ///
 
+TEST /// -- use the ambient Hilbert function for Euler characteristics
+  S = QQ[x,y,z, Degrees => {1,2,3}];
+  X = Proj(S/(x^6+y^3+z^2));
+  F = OO_X^1;
+  scan(-8..8, a -> (
+      assert(euler F(a) == a);
+      assert(euler F(a) == hh^0 F(a) - hh^1 F(a));
+      ));
+///
+
 TEST /// -- sheaves on affine and projective varieties
   debug Varieties
   R = QQ[x,y,z]

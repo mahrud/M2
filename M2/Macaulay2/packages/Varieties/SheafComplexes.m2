@@ -125,7 +125,7 @@ module ComplexMap := ComplexMap => phi -> phi.cache.module ??= (
     sphi.cache.sheaf = phi;
     sphi)
 
-Complex(ZZ) := Complex(Sequence) := Complex => (C, a) -> (
+Complex(ZZ) := Complex(Sequence) := Complex List := Complex => (C, a) -> (
     (lo, hi) := C.concentration;
     if C.dd == 0
     then complex(for i from lo to hi list C_i(a), Base => lo)

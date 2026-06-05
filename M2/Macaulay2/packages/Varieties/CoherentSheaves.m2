@@ -216,9 +216,9 @@ SheafOfRings ^ ZZ := SheafOfRings ^ List := CoherentSheaf => (O, n) -> (
 -- If a coherent sheaf is defined as a twist, say G = F(a), then we remember the original sheaf, so we can reuse cached information about it.
 -- Namely, G.cache.BaseTwist is the sequence (F, {a}) (or the analogous thing if F was itself defined as a twist). Any later calculations made
 -- about G will be cached as information about F.
-CoherentSheaf(ZZ) := CoherentSheaf Sequence := CoherentSheaf => (F, a) -> (
+CoherentSheaf(ZZ) := CoherentSheaf Sequence := CoherentSheaf List := CoherentSheaf => (F, a) -> (
     X := variety F;
-    deg := splice {a};
+    deg := splice flatten {a};
     -- If a coherent sheaf is defined as a twist, say G = F(a), we cache the original sheaf.
     -- Any later calculations made about G will be cached as information about F.
     if F.cache.?BaseTwist then (F, deg) = (
@@ -228,10 +228,10 @@ CoherentSheaf(ZZ) := CoherentSheaf Sequence := CoherentSheaf => (F, a) -> (
     G := F ** OO_X^{deg};
     G.cache.BaseTwist = (F, deg);
     G)
--- TODO: should these be considered in the Core?
-Module(ZZ) := Module Sequence := Module => (M, a) -> M ** (ring M)^{splice{a}}
-Matrix(ZZ) := Matrix Sequence := Matrix => (f, a) -> f ** (ring f)^{splice{a}}
-Ring(ZZ)   := Ring   Sequence := Module => (R, a) -> (R^1) ** R^{splice{a}}
+-- TODO: should modules also cache their base twist?
+Module(ZZ) := Module Sequence := Module List := Module => (M, a) -> M ** (ring M)^{splice flatten{a}}
+Matrix(ZZ) := Matrix Sequence := Matrix List := Matrix => (f, a) -> f ** (ring f)^{splice flatten{a}}
+Ring(ZZ)   := Ring   Sequence := Module => (R, a) -> (R^1) ** R^{splice{a}} -- R{a,b,c} does something else
 
 dual CoherentSheaf := CoherentSheaf => options(dual, Module) >> o -> F -> sheaf(F.variety, dual(F.module, o))
 

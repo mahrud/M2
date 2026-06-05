@@ -301,6 +301,7 @@ toExternalString SheafMap := toString @@ describe
 -----------------------------------------------------------------------------
 -- isLiftable, lift
 -----------------------------------------------------------------------------
+
 --general method: checks whether a map phi is in the image of
 --the map Hom(eta,target phi)
 isLiftable = method()
@@ -367,6 +368,7 @@ inducedMap(CoherentSheaf, CoherentSheaf, SheafMap) := SheafMap => opts -> (G, F,
 -----------------------------------------------------------------------------
 -- Direct sums and components
 -----------------------------------------------------------------------------
+
 --WARNING: the current direct sum of sheaves does not cache components
 SheafMap.directSum = args -> (
     assert(#args>0);
@@ -387,6 +389,7 @@ components SheafMap := List => phi -> if phi.cache.?components then phi.cache.co
 -----------------------------------------------------------------------------
 -- Tensors and exterior/symmetric powers
 -----------------------------------------------------------------------------
+
 -- TODO: take care of the case when the rings are different
 -- FIXME: the source and target sheaves are not correct in this version
 -- TODO: make sure formation is set correctly in source and target
@@ -449,6 +452,7 @@ koszul(ZZ, SheafMap) := SheafMap => (i, f) -> (
     G := exteriorPower(i-1, F);
     g := comultiplication(i, F);
     (id_G ** f) * g)
+
 
 -----------------------------------------------------------------------------
 -- inverse
@@ -553,6 +557,7 @@ homomorphism' SheafMap := o -> h -> map(Hom(source h, target h, o), ,
 -----------------------------------------------------------------------------
 -- homology
 -----------------------------------------------------------------------------
+
 homology(SheafMap, SheafMap) := CoherentSheaf => opts -> (g, f) -> (
     if (X := variety f) =!= variety g then
     error "expected sheaf maps on the same variety";
@@ -577,7 +582,7 @@ homology(SheafMap, SheafMap) := CoherentSheaf => opts -> (g, f) -> (
     sheaf(X, homology(g', f', opts)))
 
 -----------------------------------------------------------------------------
--- Prune
+-- cohomology and Ext
 -----------------------------------------------------------------------------
 
 cohomology(ZZ,                    SheafMap) := Matrix => opts -> (p,    f) -> cohomology(p, variety f, f, opts)
@@ -636,7 +641,7 @@ Ext(ZZ, CoherentSheaf, SheafMap) := Matrix => opts -> (m, F, f) -> (
     part(0, Ext^m(M, matrix f, opts)))
 
 -----------------------------------------------------------------------------
--- Prune
+-- Map of modules of twisted global sections Γ_*(G) <- Γ_*(F)
 -----------------------------------------------------------------------------
 
 -- Consider the sequence 0 -> m^[p] -> S -> S/m^[p] -> 0 and apply Hom(-,M)
@@ -650,10 +655,6 @@ prune SheafMap := minimalPresentation SheafMap := SheafMap => opts -> f -> f.cac
     p := max(G.cache.GlobalSectionLimit, F.cache.GlobalSectionLimit) + max(0, max f.degree);
     Bp := module (irrelevantIdeal X)^[p];
     lift sheaf(f.variety, prune Hom(Bp, g)))
-
------------------------------------------------------------------------------
--- Things to move to the Core
------------------------------------------------------------------------------
 
 -----------------------------------------------------------------------------
 -- pullback and pushout and concatenation

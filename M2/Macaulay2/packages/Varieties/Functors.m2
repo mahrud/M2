@@ -523,93 +523,100 @@ hh(ZZ, SumOfTwists) := Sequence => opts -> (cohodeg, sumoftwists) -> (
 -----------------------------------------------------------------------------
 -- TODO: add hooks for X not finite type over k?
 
--- The function HH^p(F(>=b)) computes the cohomology of a coherent sheaf on a closed subspace
--- of a weighted projective space with all twists at least a given number,
--- as a module. If you just want the Hilbert series of the cohomology,
--- hh^p(F, b1, b2) or hh^p(F(*)) will probably be faster. The base ring of the given module
--- should be a positively graded ring, not necessarily a graded polynomial ring.
--- The function prints to say whether the output is complete or not, unless you use the "NonPrint" options below.
---
--- The base ring should be a field. Note that it is usually faster
--- to work over Z/p for a prime number p <= 32767, say ZZ/31991, rather than over Q.
---
--- The distinction between a WPS as a stack X and its associated coarse moduli space, f: X -> V, does not matter
--- for computing cohomology. Indeed, a finitely generated graded module M determines a coherent sheaf M~
--- on X, and it is a fact that H^i(X, M~) = H^i(V, f_*(M~)) for every i. Twists are interpreted by tensoring with
--- the line bundles O(c) on the stack, which ensures that H^i(X,M~(c)) = H^i(X,M(c)~).
---
--- In more detail, HH^p(F(>=b)) computes _at least_ H^p(X, F(>=b)) as a module.
--- If H^p(X, F(*)) is bounded below, we compute it completely, regardless of the given number b.
--- Also, if H^0(X, F(*)) is not bounded below, we compute a module that is correct in degrees at least b
--- and that also has a map of graded modules from M to the output module. The map is stored
--- as F.cache.SaturationMap.
---
--- This function uses "localCohomology", which in turn uses local duality (keeping track of the module structure).
--- We only reuse an earlier cached calculation when the earlier calculation computed cohomology in all degrees.
--- Otherwise, the user might want to run the program again
--- with different inputs (e.g., HH^2(F(>=-3)) is in principle determined by HH^2(F(>=-10)),
--- but it would give a simpler module, which might be preferable). Also, we try to fix the modules involved,
--- so that Macaulay2 automatically remembers calculations such as Ext made with those modules.
---
--- The option HH^p(F(>=b), Degree => Direct) uses a direct method, rather than local duality.
--- The two algorithms are similar for H^0, but for H^i with i>0, there can be big differences in speed.
---
--- Some other options are "Degree => NonPrint" or "Degree => DirectNonPrint", which avoid printing to the screen
--- and instead return a sequence (b0, b1, M0) as output, meaning that M0 is a module that maps to H^i(X, F(*)),
--- the map is an isomorphism in degrees at least b0, and it is surjective in degrees at least b1. (These bounds
--- need not be optimal.) We recommend using those options when calling this function from another function.
---
-cohomology(ZZ, ProjectiveVariety, SumOfTwists) := Module => opts -> (p, X, S) -> (
-    checkVariety(X, S);
-    cohomology(p, S, opts))
-cohomology(ZZ, SumOfTwists) := Module => opts -> (p, S) -> (
-    (F, b) := (S#0, S#1#0);
-    if F.cache.?BaseTwist then ( -- Here F was defined as a twist of another sheaf, say F = E(shift). We reduce to the calculation for E.
-	shift := first F.cache.BaseTwist#1; -- Here F.cache.BaseTwist#1 should be a degree in the form {3}, and then shift would be 3.
-	if opts.Degree === Direct or opts.Degree === DirectNonPrint then
-	originalseq := HH^p(F.cache.BaseTwist#0(>= b + shift), Degree => DirectNonPrint)
-	else originalseq = HH^p(F.cache.BaseTwist#0(>= b + shift), Degree => NonPrint);
-	b0 := -shift + originalseq#0; b1 := -shift + originalseq#1;
-	if p == 0 then F.cache.GlobalSectionLimit = (F.cache.BaseTwist#0).cache.GlobalSectionLimit;
-	-- We record this number for use in SheafMaps.m2.
-	output := (originalseq#2)(shift))
-    else ( -- Now the sheaf F was not defined as a twist.
-	F.cache.Hsum        ??= new MutableHashTable;
-	-- TODO: when p>0, HH^p(F(*)) gives a "not implemented yet" error
-	--
-	-- We store as F.cache.Hsum#p a sequence (b0, b1, output), meaning that output is a module that maps to H^p(X,F(*)),
-	-- isomorphically in degrees at least b0 and surjectively in degrees at least b1.
-	-- Moreover, b0 is -infinity if and only if H^p(X,F(*)) is bounded below,
-	-- and in that case, output is all of H^p(X,F(*)).
-	if F.cache.Hsum#?p and ((b0 = F.cache.Hsum#p#0) === -infinity or b == b0) then (b0, b1, output) = F.cache.Hsum#p
-	-- If we cached a complete answer, or if we are computing in exactly the same range as before, then we use the cached answer.
-	else ( -- Otherwise, we compute the answer, even if b0 < b, meaning that we have done a more complete calculation earlier.
-	    -- The point is that computing the answer in a smaller range is often faster than truncating the earlier answer,
-	    -- and it typically gives a simpler module than just repeating the earlier answer.
-	    if opts.Degree === Direct or opts.Degree === DirectNonPrint then (b0, b1, output) = cohomologyDirect(p, S, Print => false)
-	    else if p == 0 then (b0, b1, output) = twistedGlobalSectionsModule(F, b)
-	    else (b0, b1, output) = localCohomology(p+1, F, b);
-	    -- If H^p(X,F(*)) is bounded below,
-	    -- then the output is the whole cohomology, regardless of the given bound "twist".
-	    --
-	    -- Here we compute local cohomology over the base ring of the sheaf F, which need not be a polynomial ring.
-	    -- So the function localCohomology (like Macaulay2's HH^* function)
-	    -- lifts that module to one over a polynomial ring, rather than using our cached module. Nonetheless,
-	    -- that function seems to be fast.
-	    if (not F.cache.Hsum#?p) or b0 < F.cache.Hsum#p#0 then F.cache.Hsum#p = (b0, b1, output) -- If we did not have a cached answer,
-	    -- or if we have computed in a bigger range now, we cache our new answer.
-	    )
-	); -- Now we report the answer, whether F was defined as a twist or not.
-    if opts.Degree === NonPrint or opts.Degree === DirectNonPrint then return (b0, b1, output);
-    if b0 === infinity then (<< "The following module is correct in sufficiently high degrees.")
-    else if b0 === -infinity then (<< "The following module is correct in all degrees.")
-    else if b0 == b1 then (<< "The following module is correct in degrees at least " << b0 << ".")
-    else if b1 === -infinity then (<< "The following module maps isomorphically to the cohomology in degrees >= " << b0
-	<< " and surjectively in all degrees.")
-    else (<< "The following module maps isomorphically to the cohomology in degrees >= " << b0
-	<< " and surjectively in degrees >= " << b1 << ".");
-    output);
+-- HH^p(X, OO_X)
+cohomology(ZZ,          SheafOfRings) := Module => opts -> (p,    O) -> cohomology(p, variety O, O^1, opts)
+cohomology(ZZ, Variety, SheafOfRings) := Module => opts -> (p, X, O) -> cohomology(p,         X, O^1, opts)
 
+-- HH^p(X, F(>=b))
+--
+cohomology(ZZ,                    SumOfTwists) := Module => opts -> (p,    S) -> cohomology(p, variety S, S, opts)
+cohomology(ZZ, ProjectiveVariety, SumOfTwists) := Module => opts -> (p, X, S) -> (
+    -- HH^p(X, F(>=b)) computes the cohomology of a coherent sheaf F on a closed subspace X = Proj R
+    -- of a weighted projective stack as a graded R-module that maps to HH^p(X, F(*)) in degrees >= b.
+    -- The map will be an isomorphism in degrees at least b, but if HH^p(X, F(*)) is bounded below,
+    -- then HH^p(X, F(*)) is returned. If p = 0, the map is stored in F.cache.SaturationMap.
+    --
+    -- H.cache.interval stores the confidence degrees (b0, b1), which indicates that
+    -- H maps to HH^p(X, F(*)) isomorphically in degrees >= b0 and surjectively in degrees >= b1.
+    -- e.g. b0 == -infinity if and only if the output is HH^p(X,F(*)) and is bounded below.
+    --
+    -- The distinction between a X as a stack and its associated coarse moduli space f: X -> V
+    -- does not matter for computing cohomology. Indeed, a finitely generated graded module M
+    -- determines a coherent sheaf M~ on X, and it is a fact that HH^i(X, M~) = HH^i(V, f_*(M~)).
+    -- Twists are interpreted by tensoring with the line bundles O(c) on the stack,
+    -- which ensures that HH^i(X, M~(c)) = HH^i(X, M(c)~).
+    --
+    checkVariety(X, S);
+    strategy := opts.Strategy;
+    verboseLog := if debugLevel > 0 then printerr else identity;
+    --
+    (F, bound) := (S#0, S#1#0); -- S = F(>=bound)
+    -- check if F is a twist of another coherent sheaf
+    -- and concentrate cached info in the base twist
+    if F.cache.?BaseTwist then (
+        verboseLog "computing cohomology of the base twist";
+        (F0, twist) := F.cache.BaseTwist; -- F = F0(twist)
+        H0 := cohomology(p, X, F0(>= bound + twist#0), opts);
+        H  := H(twist);
+        if p == 0 then
+        F.cache.GlobalSectionLimit  = F0.cache.GlobalSectionLimit;
+        F.cache.TorsionFree         = F0.cache.TorsionFree(twist);
+        F.cache.SaturationMap       = F0.cache.SaturationMap(twist);
+        F.cache.SaturatedLift       = F0.cache.SaturatedLift(twist);
+        H.cache.Degrees = (b0, b1) := H0.cache.Degrees - (twist, twist);
+        verboseLog("computed cohomology module maps to the cohomology ",
+            "isomorphically in degrees >= ", b0, " and surjectively in degrees >= ", b1, ".");
+        return H);
+    --
+    -- handle caching and strategies
+    F.cache.HH ??= new MutableHashTable;
+    -- TODO: HH^2(F(>=-3)) is in principle determined by HH^2(F(>=-10)),
+    -- but it would give a simpler module, which might be preferable.
+    -- should we recompute cohomology in this case?
+    if F.cache.HH#?p then (
+        H = F.cache.HH#p;
+        (b0, b1) = H.cache.interval ?? ({bound}, {bound});
+        if {bound} < b0 then (
+            verboseLog "previously cached cohomology is insufficient";
+            remove(F.cache.HH, p)));
+    --
+    H = F.cache.HH#p ??= runHooks((HH, ZZ, ProjectiveVariety, SumOfTwists),
+        (opts, p, X, F, bound), Strategy => strategy);
+    if H === null then if strategy === null
+    then error("no applicable strategy found for given sheaf cohomology computation")
+    else error("assumptions for sheaf cohomology strategy ", toString strategy, " are not met");
+    --
+    -- check if the lower limit of the confidence interval is good enough
+    (b0, b1) = H.cache.interval ?? ({bound}, {bound});
+    verboseLog("computed cohomology module maps to the cohomology ",
+        "isomorphically in degrees >= ", b0, " and surjectively in degrees >= ", b1, ".");
+    H)
+
+addHook((HH, ZZ, ProjectiveVariety, SumOfTwists), Strategy => Ext,
+    -- strategy HH^p(X, F(>=b), Strategy => Ext) uses extensions.
+    -- that is, HH^p(X, F(a)) = HH^p(X, Hom_X(OO_X(-a), F)) = Ext^p(OO_X(-a), F)
+    -- for p = 0 this is similar to the default strategy, but
+    -- for p > 0 there can be big differences in speed.
+    -- TODO: add hypotheses
+    (opts, p, X, F, bound) -> cohomologyByExtensions(p, F, bound))
+
+addHook((HH, ZZ, ProjectiveVariety, SumOfTwists), Strategy => Local,
+    -- strategy HH^p(F(>=b), Strategy => Local) uses local duality.
+    (opts, p, X, F, bound) -> if 0 < p then cohomologyByLocalDuality(p+1, F, bound))
+
+addHook((HH, ZZ, ProjectiveVariety, SumOfTwists), Strategy => Default,
+    -- Note: other strategies must be called directly
+    (opts, p, X, F, bound) -> (
+        F.cache.HH#p ??= if p == 0
+        then twistedGlobalSectionsModule(F, bound)
+        else HH^(p+1)(module F,   Degree => bound))
+    )
+
+-----------------------------------------------------------------------------
+
+protect Direct
+protect DirectNonPrint
+protect NonPrint
 
 -- Alternate version 2 of HH^i(F(>=b)), "cohomologyDirect". This can be called by the usual cohomology function,
 -- for example by "HH^i(F(>=b), Degree => Direct)". Eventually, "cohomology" should allow more options,
@@ -641,9 +648,7 @@ cohomology(ZZ, SumOfTwists) := Module => opts -> (p, S) -> (
 -- need not be optimal.) That option is recommended when this function is called
 -- by another function, rather than by the user.
 --
-cohomologyDirect = {Print => true} >> opts -> (cohodeg, S) -> (
-    -- Here S should be a SumOfTwists, as in "cohomologyDirect(1,F(>=0))".
-    (F, twist) := (S#0, S#1#0);
+cohomologyByExtensions = (opts, cohodeg, X, F, bound) -> (
     R2 := ring module F;
     quot := torsionFreeMap F; -- The map from the original R2-module M to a simplified module N (at least simplified to M/M_tors).
     N := target quot;
@@ -651,7 +656,7 @@ cohomologyDirect = {Print => true} >> opts -> (cohodeg, S) -> (
     R1 := assertWeightedZZGraded ring N'; -- R1 is a graded polynomial ring, and N' is N as an R1-module.
     -- In particular, N' is m-torsion-free, where m is the maximal ideal of R1.
     output := 0;
-    degs := flatten degrees R1; -- This is a list of the form {1,9,15,22}, say.
+    degs := degrees R1; -- This is a list of the form {{1},{9},{15},{22}}, say.
     n := #degs; -- So P = Proj R1 has dimension n-1.
     sumOfWeights := sum degs;
     -- Thus sumOfWeights = sum_i |x_i|, where R1 = k[x_0,...,x_(n-1)].
@@ -664,19 +669,19 @@ cohomologyDirect = {Print => true} >> opts -> (cohodeg, S) -> (
     maxdeg1 := max apply(relevantpart1, (i,d,h) -> h); -- The maximum degree of a generator of F_{n-cohodeg-1}.
     maxdeg := max(maxdeg0, maxdeg1); -- The maximum degree of a generator of F_{n-cohodeg} or F_{n-cohodeg-1}.
     -- It is -infinity if those two free modules are zero.
-    -- Then the map Ext^c_R1(M2,N')_a -> H^c(X, F(a)) is an isomorphism for all a >= twist, for any homogeneous ideal M2 in R1 that lives
-    -- in degrees > maxdeg - sumOfWeights - twist and that contains a power of the irrelevant ideal. So, define j by:
-    -- maxdeg+1-sumOfWeights-twist;
-    -- Previous versions took j to be reg_{Symonds}(N') + 1 - cohodeg - twist = reg_{Macaulay2}(N') - sumOfWeights + n + 1 - cohodeg - twist,
+    -- Then the map Ext^c_R1(M2,N')_a -> H^c(X, F(a)) is an isomorphism for all a >= bound, for any homogeneous ideal M2 in R1 that lives
+    -- in degrees > maxdeg - sumOfWeights - bound and that contains a power of the irrelevant ideal. So, define j by:
+    -- maxdeg+1-sumOfWeights-bound;
+    -- Previous versions took j to be reg_{Symonds}(N') + 1 - cohodeg - bound = reg_{Macaulay2}(N') - sumOfWeights + n + 1 - cohodeg - bound,
     -- which gave a weaker result.
     -- Also, for this choice of j and hence M2, the map from Ext^c to H^c is surjective
-    -- in degrees a >= twist - (maxdeg-maxdeg1). That adds information if maxdeg1 < maxdeg0.
+    -- in degrees a >= bound - (maxdeg-maxdeg1). That adds information if maxdeg1 < maxdeg0.
     -- Finally, if cohodeg = 0, then (because N is m-torsion-free) the map from Ext^c to H^c is injective in all degrees.
-    -- So, in this case, we can instead take j = maxdeg1+1-sumOfWeights-twist, and then the map is surjective (hence an isomorphism)
-    -- in degrees >= twist.
+    -- So, in this case, we can instead take j = maxdeg1+1-sumOfWeights-bound, and then the map is surjective (hence an isomorphism)
+    -- in degrees >= bound.
     j := 0;
-    if cohodeg == 0 then j = maxdeg1 + 1 - sumOfWeights - twist
-    else j = maxdeg + 1 - sumOfWeights - twist;
+    if cohodeg == 0 then j = maxdeg1 + 1 - sumOfWeights - bound
+    else j = maxdeg + 1 - sumOfWeights - bound;
     --
     -- We need to construct a homogeneous ideal M2 in the graded polynomial ring R1 that is concentrated
     -- in degrees at least j and that contains a power of the irrelevant ideal (x_0,...,x_(n-1)). The following
@@ -684,14 +689,14 @@ cohomologyDirect = {Print => true} >> opts -> (cohodeg, S) -> (
     if j <= 0 then (
 	-- In this case, we can take M2 = R1, which gives the following results.
 	if cohodeg == 0 then output = N
-	-- output = truncate(twist, N);
-	-- One might prefer to truncate at twist. As it is, we output a module that is only known
-	-- to be correct in degrees at least twist. But this seems OK, especially since we print an explanation.
+	-- output = truncate(bound, N);
+	-- One might prefer to truncate at bound. As it is, we output a module that is only known
+	-- to be correct in degrees at least bound. But this seems OK, especially since we print an explanation.
 	else output = R2^0  -- This is zero, as an R2-module.
 	)
     else (
 	-- Here j > 0.
-	M2gens := apply(n, i -> ((R1_i)^-((-j)//degs#i)));
+	M2gens := apply(n, i -> ((R1_i)^-((-j)//degs#i#0)));
 	-- That is, the list M2gens consists of each variable x_i to the power b_i := roundup(j/a_i).
 	M2matrix := matrix {M2gens};
 	if cohodeg == 0 then (
@@ -712,9 +717,9 @@ cohomologyDirect = {Print => true} >> opts -> (cohodeg, S) -> (
 	    else (
 		--output = minimalPresentation target phi; -- This is Hom_R1(M2, N'), viewed as an R2-module. --DELETE.
 		output = target phi; -- This is Hom_R1(M2, N'), viewed as an R2-module. It may be given as a subquotient, which seems fine.
-		-- output = truncate(twist, M3);
-		-- One might prefer to truncate at twist. As it is, we output a module that is only known
-		-- to be correct in degrees at least twist. But this seems OK, especially since we print an explanation.
+		-- output = truncate(bound, M3);
+		-- One might prefer to truncate at bound. As it is, we output a module that is only known
+		-- to be correct in degrees at least bound. But this seems OK, especially since we print an explanation.
 		iota := inverse output.cache.pruningMap; -- the map from G to its minimal presentation, output.
 		-- quot is the map from M to N (which may be M/M_tors).
 		F.cache.SaturationMap = iota * phi * quot;
@@ -734,58 +739,72 @@ cohomologyDirect = {Print => true} >> opts -> (cohodeg, S) -> (
 	    K := koszulComplex(M2matrixR2, Concentration => (n-cohodeg-2, n-cohodeg));
 	    Torshift := first sum(M2gens, degree); -- This is sum |x_i^b_i|.
 	    output = R2^{Torshift} ** HH_(n-cohodeg-1)(K ** N);
-	    -- output = truncate(twist, output);
-	    -- One might prefer to truncate at twist. As it is, we output a module that is only known
-	    -- to be correct in degrees at least twist. But this seems OK, especially since we print an explanation.
+	    -- output = truncate(bound, output);
+	    -- One might prefer to truncate at bound. As it is, we output a module that is only known
+	    -- to be correct in degrees at least bound. But this seems OK, especially since we print an explanation.
 	    -- Truncating can be slow.
 	    );
 	);
-    -- For c = cohodeg > 0, the map from the output module to H^c(X,F(*)) is an isomorphism in degrees >= twist+min(j,0)
-    -- and surjective in degrees >= twist-(maxdeg-maxdeg1)+min(j,0). Moreover, when cohodeg > 0 and j <= 0,
+    -- For c = cohodeg > 0, the map from the output module to H^c(X,F(*)) is an isomorphism in degrees >= bound+min(j,0)
+    -- and surjective in degrees >= bound-(maxdeg-maxdeg1)+min(j,0). Moreover, when cohodeg > 0 and j <= 0,
     -- the output module is 0, and so surjectivity implies isomorphism in that case.
     -- For cohodeg = 0, the map from the output module to H^0(X,F(*)) is always injective, and it is surjective
-    -- (hence an isomorphism) in degrees >= twist+min(j,0).
+    -- (hence an isomorphism) in degrees >= bound+min(j,0).
     -- We draw the following conclusions.
     if not opts.Print then return (
 	-- When Print => false, we return a sequence (b, c, M0), meaning that M0 is a module that maps to H^cohodeg(X, F(*)),
 	-- the map is an isomorphism in degrees at least b, and it is surjective in degrees at least c.
 	if j === -infinity or (cohodeg > 0 and j <= 0 and maxdeg1 === -infinity) then (-infinity, -infinity, output)
 	else (
-	    if maxdeg1 >= maxdeg0 or cohodeg == 0 then (twist + min(j,0), twist + min(j,0), output)
+	    if maxdeg1 >= maxdeg0 or cohodeg == 0 then (bound + min(j,0), bound + min(j,0), output)
 	    else ( -- Now we in particular have cohodeg > 0.
-		if maxdeg1 === -infinity then (twist + min(j,0), -infinity, output)
-		else (twist + min(j,0), twist - (maxdeg - maxdeg1) + min(j,0), output))));
+		if maxdeg1 === -infinity then (bound + min(j,0), -infinity, output)
+		else (bound + min(j,0), bound - (maxdeg - maxdeg1) + min(j,0), output))));
     if j === -infinity or (cohodeg > 0 and j <= 0 and maxdeg1 === -infinity) then (
 	<< "The following module is correct in all degrees.")
     else (
 	if maxdeg1 >= maxdeg0 or cohodeg == 0 then (
-	    << "The following module is correct in degrees >= " << twist + min(j,0) << ".")
+	    << "The following module is correct in degrees >= " << bound + min(j,0) << ".")
 	else ( -- Now we in particular have cohodeg > 0.
 	    if maxdeg1 === -infinity then (
-		<< "The following module maps isomorphically to the cohomology in degrees >= " << twist + min(j,0)
+		<< "The following module maps isomorphically to the cohomology in degrees >= " << bound + min(j,0)
 		<< " and surjectively in all degrees.")
 	    else (
-		<< "The following module maps isomorphically to the cohomology in degrees >= " << twist + min(j,0)
-		<< " and surjectively in degrees >= " << twist - (maxdeg - maxdeg1) + min(j,0) << ".")
+		<< "The following module maps isomorphically to the cohomology in degrees >= " << bound + min(j,0)
+		<< " and surjectively in degrees >= " << bound - (maxdeg - maxdeg1) + min(j,0) << ".")
 	    )
 	);
     output)
 
--- HH_(>=b)^p(X, F)
-cohomology(LowerBound, ZZ,                    CoherentSheaf) := Module => opts -> (b, p,    F) -> HH^p(   F(b), opts)
-cohomology(LowerBound, ZZ, ProjectiveVariety, CoherentSheaf) := Module => opts -> (b, p, X, F) -> HH^p(X, F(b), opts)
-
--- HH^p(X, F).
--- The base ring should be a field. Note that it is usually faster
--- to work over Z/p for a prime number p <= 32767, say ZZ/31991, rather than over Q.
+-- HH^p(X, F)
 --
 -- As well as caching individual cohomology groups, we try to fix the modules involved,
 -- so that Macaulay2 automatically remembers Ext calculations done with them.
-cohomology(ZZ,                    CoherentSheaf) := Module => opts -> (p,    F) -> HH^p(variety F,F)
+cohomology(ZZ,                    CoherentSheaf) := Module => opts -> (p,    F) -> cohomology(p, variety F, F, opts)
 cohomology(ZZ,     AffineVariety, CoherentSheaf) := Module => opts -> (p, X, F) -> (
     checkVariety(X, F);
     if p == 0 then module F else (ring X)^0)
 cohomology(ZZ, ProjectiveVariety, CoherentSheaf) := Module => opts -> (p, X, F) -> (
+    -*
+    checkVariety(X, F);
+    F.cache.HH   ??= new MutableHashTable;
+    if F.cache.HH#?p then return F.cache.HH#p;
+    -- TODO: only need basis(0, G) in the end, is this too much computation?
+    G := if p == 0 then twistedGlobalSectionsModule(F, 0) -- HH^0 F(>=0)
+    else (
+	-- pushforward F to PP^n
+	M := liftModule module F;
+	S := ring M;
+	-- TODO: both n and w need to be adjusted for the multigraded case
+	n := dim S-1;
+	w := S^{-n-1};
+	-- using Serre duality for coherent sheaves on schemes with mild
+	-- singularities, Cohen–Macaulay schemes, not just smooth schemes.
+	-- TODO: check that X is proper (or at least finite type)
+	Ext^(n-p)(M, w));
+    k := coefficientRing ring X;
+    F.cache.HH#p = k^(rank source basis(0, G)))
+    *-
     checkVariety(X, F);
     F.cache.HH   ??= new MutableHashTable;
     if F.cache.HH#?p then return F.cache.HH#p;
@@ -796,7 +815,7 @@ cohomology(ZZ, ProjectiveVariety, CoherentSheaf) := Module => opts -> (p, X, F) 
 cohomology(ZZ,          SheafOfRings) := Module => opts -> (p,    O) -> cohomology(p, O^1, opts)
 cohomology(ZZ, Variety, SheafOfRings) := Module => opts -> (p, X, O) -> cohomology(p, X, O^1, opts)
 
--- This function "localCohomology" returns a sequence (b0, b1, M0),
+-- This function "cohomologyByLocalDuality" returns a sequence (b0, b1, M0),
 -- meaning that M0 is a module that maps to H^i(X, F(*)) (with i > 0),
 -- the map is an isomorphism in degrees at least b0 (with b0 <= the input b),
 -- and the map is surjective in degrees at least b1.
@@ -806,15 +825,15 @@ cohomology(ZZ, Variety, SheafOfRings) := Module => opts -> (p, X, O) -> cohomolo
 -- This is essentially Macaulay2's function for local cohomology from local.m2, adjusted to interpret
 -- the truncation option correctly when the ring has generators in several degrees.
 --
-localCohomology = (i, F, b) -> (
+cohomologyByLocalDuality = (opts, X, i, F, bound) -> (
     -- this is local cohomology for the maximal ideal
-    if b == -infinity then error "not implemented yet";
+    if bound == -infinity then error "not implemented yet";
     R2 := ring module F;
     M := torsionFreeLift F;
     R1 := ring M; -- R1 is a graded polynomial ring, and M is a simplified R1-module that represents the sheaf F.
     degs := degrees R1;
     n := #degs; -- So P = Proj R1 has dimension n-1.
-    sumOfWeights := first sum degs;
+    sumOfWeights := flatten sum degs;
     -- Thus sumOfWeights = sum_i |x_i|, where R1 = k[x_0,...,x_(n-1)].
     -- Note that degrees R1 should be a list of the form {{1},{9},{15},{22}}, hence the "first".
     --
@@ -823,7 +842,7 @@ localCohomology = (i, F, b) -> (
     -- but the degree from which it starts computing is off by sigma = sumOfWeights - n,
     -- which explains the change made here to the definition of the dualizing module ww.
     -- If H^i(X, F(*)) is bounded below, however, then that is irrelevant;
-    -- the output is the whole cohomology, regardless of the given bound "b".
+    -- the output is the whole cohomology, regardless of the given bound.
     R1.cache ??= new MutableHashTable;
     ww := R1.cache.Dualizing ??= R1^{-sumOfWeights};
     -- We fix the dualizing module ww, as a graded R-module. As a result, Macaulay2 automatically remembers Ext^(n-i)(M, ww),
@@ -836,16 +855,15 @@ localCohomology = (i, F, b) -> (
     else (
 	topdegree := -(first min degrees E); -- In this case, H^i(X, F(*)) is unbounded below,
 	-- and topdegree is the top degree in which it is not zero.
-	if b > topdegree then return (topdegree + 1, topdegree + 1, R2^0);
-	truncatedDual(E, b, sumOfWeights));
+	if bound > topdegree then return (topdegree + 1, topdegree + 1, R2^0);
+	truncatedDual(E, bound, sumOfWeights));
     -- output = minimalPresentation (result ** R2); -- DELETE. (We don't need to return a minimal presentation.)
     output := result ** R2; -- This can be somewhat slow, because computing the tensor product requires Macaulay2
     -- to find a presentation of the R1-module "result" (which will usually be given as a subquotient). This happens even though
     -- "result" is already the R1-module underlying an R2-module. At least Macaulay2's tensor product algorithm
     -- avoids finding a presentation in the case when R1 = R2.
     if complete then (-infinity, -infinity, output)
-    else (b, b, output))
-
+    else (bound, bound, output))
 
 -- Given a graded module M over a graded polynomial ring, return a graded module
 -- that agrees with the k-dual of M in degrees >= -e. For speed,
@@ -857,71 +875,22 @@ truncatedDual = (M, e, sumOfWeights) -> (
     -- depends on truncate methods
     R := ring M;
     n := numgens R;
-    degs := flatten degrees R; -- This is a list of the form {1,9,15,22}, say.
+    degs := degrees R; -- This is a list of the form {{1},{9},{15},{22}}, say.
     R.cache ??= new MutableHashTable;
     ww := R.cache.Dualizing ??= R^{-sumOfWeights};
     -- We will define M1 to be a quotient module of M that has finite length and that agrees with M in degrees at most -e.
-    degList := flatten degrees M; -- The degrees of the generators of M, in the form {2,3,...}.
-    gensM := generators M; sourceM := source gensM;
-    gensToKill := positions(degList, i -> (i > -e)); -- We will kill these generators in M1.
-    gensToKeep := positions(degList, i -> (i <= -e));
+    degList := degrees M; -- The degrees of the generators of M, in the form {2,3,...}.
+    gensM := generators M;
+    sourceM := source gensM;
+    gensToKill := positions(degList, i -> (i  > {-e})); -- We will kill these generators in M1.
+    gensToKeep := positions(degList, i -> (i <= {-e}));
     rels1 := apply(gensToKill, i -> M_i);
-    rels2 := flatten apply(gensToKeep, i -> apply(n, j -> ((R_j)^-((degList#i - 1 + e)//degs#j)*(M_i))));
+    rels2 := flatten apply(gensToKeep, i -> apply(n, j -> ((R_j)^-((degList#i#0 - 1 + e)//degs#j#0)*(M_i))));
     -- That is, multiply each generator of M with degree d_i <= -e by each variable x_j to the power roundup((-e+1-d_i)/a_j).
     rels12 := rels1 | rels2;
     M1 := minimalPresentation (M / image map(M, , matrix rels12)); -- At the moment, just writing M/rels12 would typically not
     -- be recognized by Macaulay2 as being homogeneous, hence this more complex formulation.
     Ext^n(M1,ww))
-
------------------------------------------------------------------------------
--- cohomology
------------------------------------------------------------------------------
--- TODO: add hooks for X not finite type over k?
-
--- HH^p(X, OO_X)
-cohomology(ZZ,          SheafOfRings) := Module => opts -> (p,    O) -> cohomology(p, variety O, O^1, opts)
-cohomology(ZZ, Variety, SheafOfRings) := Module => opts -> (p, X, O) -> cohomology(p,         X, O^1, opts)
-
--- HH^p(X, F(>=b))
-cohomology(ZZ,                    SumOfTwists) := Module => opts -> (p,    S) -> cohomology(p, variety S, S, opts)
-cohomology(ZZ, ProjectiveVariety, SumOfTwists) := Module => opts -> (p, X, S) -> (
-    checkVariety(X, S);
-    (F, b) := (S#0, S#1#0);
-    F.cache.HH        ??= new MutableHashTable;
-    -- TODO: when p>0, HH^p(F(*)) gives a "not implemented yet" error
-    F.cache.HH#(p, b) ??= if p == 0
-    then last twistedGlobalSectionsModule(F, b) -- (b0, b1, M0); cf. line 918
-    -- uses local cohomology from m2/local.m2
-    else HH^(p+1)(module F, Degree => b))
-
--- HH^p(X, F)
-cohomology(ZZ,                    CoherentSheaf) := Module => opts -> (p,    F) -> cohomology(p, variety F, F, opts)
-cohomology(ZZ,     AffineVariety, CoherentSheaf) := Module => opts -> (p, X, F) -> (
-    checkVariety(X, F);
-    if p == 0 then module F else (ring X)^0)
-cohomology(ZZ, ProjectiveVariety, CoherentSheaf) := Module => opts -> (p, X, F) -> (
-    checkVariety(X, F);
-    F.cache.HH   ??= new MutableHashTable;
-    if F.cache.HH#?p then return F.cache.HH#p;
-    -- TODO: only need basis(0, G) in the end, is this too much computation?
-    G := if p == 0 then last twistedGlobalSectionsModule(F, 0) -- HH^0 F(>=0)
-    else (
-	-- pushforward F to PP^n
-	M := liftModule module F;
-	S := ring M;
-	-- TODO: both n and w need to be adjusted for the multigraded case
-	n := dim S-1;
-	w := S^{-n-1};
-	-- using Serre duality for coherent sheaves on schemes with mild
-	-- singularities, Cohen–Macaulay schemes, not just smooth schemes.
-	-- TODO: check that X is proper (or at least finite type)
-	Ext^(n-p)(M, w));
-    H := part(degree 1_(ring X), G);
-    -- TODO: to get koszul working
-    --H.cache.koszul = h -> psi * sheaf(phi.variety, homomorphism(g * h)) * phi;
-    --H.cache.formation = FunctionApplication { HH, (p, X, F) };
-    H.cache.HH = (p, F);
-    F.cache.HH#p = H)
 
 -----------------------------------------------------------------------------
 -- Module of twisted global sections Γ_*(F)

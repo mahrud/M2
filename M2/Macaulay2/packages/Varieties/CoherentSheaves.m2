@@ -124,7 +124,7 @@ dim CoherentSheaf := F -> (
     if not isProjective variety F then return dim module F;
     -- Note that twisting does not change the dimension of F
     if F.cache.?BaseTwist then F = F.cache.BaseTwist#0;
-    M := currentModuleBaseRing F;
+    M := torsionFreeLift F;
     -- For a singly graded algebra R, the dimension of F = M^~ on Proj(R) is the
     -- dimension of M as an R-module minus 1, except that we always return at least -1.
     -- For an m-graded ring R, this definition views Proj(R)
@@ -150,7 +150,7 @@ degree CoherentSheaf := F -> (
     if F.cache.?BaseTwist then F = F.cache.BaseTwist#0;
     -- Thus we reduce to the case where the sheaf F was not defined as a twist, so as to use any cached calculations.
     -- Note that twisting does not change the degree of F.
-    M := currentModuleBaseRing F;
+    M := torsionFreeLift F;
     R1 := ring M; -- R1 is a graded polynomial ring, and M is a simplified R1-module that represents the sheaf F.
     if isStandardGraded R1 then return degree module F;
     if degreeLength R1 =!= 1 then error "expected degreeLength of ring to be 1";
@@ -364,7 +364,7 @@ euler CoherentSheaf := ZZ => F -> tryHooks((euler, CoherentSheaf), F,
 	(F0, twist) := if F.cache.?BaseTwist then F.cache.BaseTwist else (F, {0});
 	-- TODO: is poincare polynomial the same before the pushforward?
 	-- if so we just need M = module F0, certainly not saturation!
-	M := currentModuleBaseRing F0; -- pushforward the module and kill m-torsion
+	M := torsionFreeLift F0; -- pushforward the module and kill m-torsion
 	S := ring M; -- the ambient polynomial ring of the free resolution
 	n := numgens S;
 	w := sum degrees S;
@@ -419,7 +419,7 @@ euler(CoherentSheaf, ZZ, ZZ) := RingElement => (F, b1, b2) -> (
     b1 = {b1} + twist; b2 = {b2} + twist;
     -- TODO: if indeed we can get away with poincare module F0 here,
     -- be sure to still use the Hilbert series of ambient R below, not R!
-    M := currentModuleBaseRing F0; -- pushforward the module and kill m-torsion
+    M := torsionFreeLift F0; -- pushforward the module and kill m-torsion
     S := ring M;
     n := numgens R; -- dim X = n-1
     w := sum degrees R; -- n+sigma in Symoonds's notation
@@ -547,7 +547,7 @@ hilbertPolynomial(ProjectiveVariety, CoherentSheaf) := opts -> (X, F) -> (
     hp := if isStandardGraded R then hilbertPolynomial(module F0, Projective => false)
     -- otherwise, we compute the Hilbert polynomial of F0 in QQ[i] and cache it
     else F0.cache.hilbertPolynomial ??= (
-	M := currentModuleBaseRing F0; -- pushforward the module and kill m-torsion
+	M := torsionFreeLift F0; -- pushforward the module and kill m-torsion
 	A := hilbertFunctionRing();
 	S := ring M;
 	-- FIXME: make this last piece multigraded friendly

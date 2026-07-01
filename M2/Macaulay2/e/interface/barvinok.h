@@ -27,7 +27,7 @@ extern "C" {
 // followed by the constant term. This is the same layout Chambers.m2 used to
 // hand-format as text for the barvinok_enumerate CLI's stdin.
 //
-// Encodes all chambers of the secondary fan, and the (piecewise) quasi-
+// Encodes parameter domains and the (piecewise) quasi-
 // polynomial on each, as a single ZZ matrix of tagged rows -- entirely
 // numeric, with no string round-trip through isl's printer. Let nparam be
 // the number of columns of C minus 2 (i.e. the ambient dimension of the
@@ -35,9 +35,10 @@ extern "C" {
 // number of div/floor terms appearing in any monomial, across all chambers).
 // Each row is [tag, chamberIndex, index, data...], zero-padded on the right
 // to a common width of 3 + max(nparam, nparam+2, 2+nparam+D):
-//   tag 0 (facet):  data = facet coefficients (nparam values); the row is
-//                   one inequality of the chamber's cone, in the parameter
-//                   space (index is just the row's position, unused).
+//   tag 0 (inequality): data = [coefficients (nparam values), constant],
+//                   meaning coefficients.t + constant >= 0.
+//   tag 3 (equality): same payload, meaning coefficients.t + constant == 0.
+//                   Constraints retain affine offsets and domain equalities.
 //   tag 1 (divdef): data = [coeff_0..coeff_{nparam-1}, const, denom] for
 //                   the affine argument of the index-th floor()/div term
 //                   used by this chamber's quasipolynomial.

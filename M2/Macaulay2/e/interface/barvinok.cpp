@@ -9,11 +9,13 @@
 #  include <M2/math-include.h>
 
 #  include "debug.hpp"
+#  include "newdelete.hpp"
 #  include "interface/matrix.h"
-#  include "matrix-con.hpp"
-#  include "matrix.hpp"
-#  include "relem.hpp"
+#  include "matrices/matrix-con.hpp"
+#  include "matrices/matrix.hpp"
+#  include "rings/ringelem.hpp"
 
+#  include <memory>
 #  include <gmpxx.h>
 #  include <vector>
 
@@ -47,8 +49,7 @@ namespace {
 // Build a PolyLib constraint Matrix directly from an M2 Matrix's integer
 // entries, in the "combined constraint" layout: column 0 is the equality(0)
 // or inequality(1) flag, followed by coefficients, followed by the constant.
-// TODO: Check that M is over ZZ (get_mpz() on a non-ZZ ring_elem, e.g. QQ, is
-// undefined behavior); callers currently must lift to ZZ themselves.
+// The public entry point validates that both input matrices are over ZZ.
 BarvinokMatrix *toPolyLibMatrix(const Matrix *M)
 {
   const size_t r = M->n_rows();
@@ -152,26 +153,100 @@ isl_stat collectTerm(__isl_take isl_term *term, void *user)
   return isl_stat_ok;
 }
 
-// Extract the chamber (a cone in the parameter space) as an M2 Matrix of
-// facet inequalities, directly from the Polyhedron's GMP constraint data;
-// equality rows are dropped (only ever used the inequality rows of a
-// chamber, matching the earlier PolyLib-text-based implementation).
+void validateExpression(const evalue *e)
+{
+  if (EVALUE_IS_NAN(*e))
+    throw exc::engine_error("barvinok: infinite vector partition count");
+  if (mpz_sgn(e->d) > 0) return;
+  if (mpz_sgn(e->d) < 0 || !e->x.p)
+    throw exc::engine_error("barvinok: invalid expression");
+  const enode *p = e->x.p;
+  if (p->type != polynomial && p->type != flooring &&
+      p->type != fractional && p->type != relation)
+    throw exc::engine_error("barvinok: unsupported expression node");
+  if (p->size < (p->type == polynomial ? 1 : 2))
+    throw exc::engine_error("barvinok: malformed expression");
+  if (p->type == relation && (p->size > 3 || mpz_sgn(p->arr[0].d) != 0 ||
+                              p->arr[0].x.p->type != fractional))
+    throw exc::engine_error("barvinok: unsupported relation expression");
+  for (int i = 0; i < p->size; ++i) validateExpression(&p->arr[i]);
+}
+
+// Convert relation nodes as well as polynomial/floor/fractional nodes.
+// For integral L and positive d, floor(L/d)-floor((L-1)/d) is the
+// indicator of L == 0 mod d. This retains congruences without splitting
+// a geometric chamber into residue-class domains.
+isl_qpolynomial *convertExpression(isl_space *space, const evalue *e)
+{
+  if (EVALUE_IS_NAN(*e))
+    throw exc::engine_error("barvinok: infinite vector partition count");
+  if (mpz_sgn(e->d) > 0)
+    return isl_qpolynomial_from_evalue(space, e);
+  const enode *p = e->x.p;
+  if (p->type == relation)
+    {
+      if (p->size < 2 || p->size > 3 || mpz_sgn(p->arr[0].d) != 0 ||
+          p->arr[0].x.p->type != fractional)
+        throw exc::engine_error("barvinok: unsupported relation expression");
+      const unsigned n = isl_space_dim(space, isl_dim_param);
+      Vector *v = Vector_Alloc(n + 2);
+      evalue_extract_affine(&p->arr[0].x.p->arr[0], v->p + 2,
+                           &v->p[1], &v->p[0]);
+      isl_aff *aff = isl_aff_zero_on_domain(
+          isl_local_space_from_space(isl_space_copy(space)));
+      isl_ctx *ctx = isl_space_get_ctx(space);
+      aff = isl_aff_set_constant_val(aff, isl_val_int_from_gmp(ctx, v->p[1]));
+      for (unsigned i = 0; i < n; ++i)
+        aff = isl_aff_set_coefficient_val(aff, isl_dim_param, i,
+                                          isl_val_int_from_gmp(ctx, v->p[i + 2]));
+      isl_aff *previous = isl_aff_add_constant_si(isl_aff_copy(aff), -1);
+      aff = isl_aff_scale_down_val(aff, isl_val_int_from_gmp(ctx, v->p[0]));
+      previous = isl_aff_scale_down_val(previous, isl_val_int_from_gmp(ctx, v->p[0]));
+      Vector_Free(v);
+      isl_qpolynomial *indicator = isl_qpolynomial_sub(
+          isl_qpolynomial_from_aff(isl_aff_floor(aff)),
+          isl_qpolynomial_from_aff(isl_aff_floor(previous)));
+      isl_qpolynomial *yes = convertExpression(isl_space_copy(space), &p->arr[1]);
+      isl_qpolynomial *no = p->size == 3
+          ? convertExpression(isl_space_copy(space), &p->arr[2])
+          : isl_qpolynomial_zero_on_domain(isl_space_copy(space));
+      isl_space_free(space);
+      isl_qpolynomial *difference = isl_qpolynomial_sub(yes, isl_qpolynomial_copy(no));
+      return isl_qpolynomial_add(no, isl_qpolynomial_mul(indicator, difference));
+    }
+  if (p->type != polynomial && p->type != flooring && p->type != fractional)
+    throw exc::engine_error("barvinok: unsupported expression node");
+  const int offset = p->type == polynomial ? 0 : 1;
+  if (p->size < offset + 1)
+    throw exc::engine_error("barvinok: malformed expression");
+  // Ask the library to convert just the base, then use Horner evaluation
+  // ourselves so relation nodes nested in coefficients are also supported.
+  evalue *baseValue = evalue_zero();
+  free_evalue_refs(baseValue);
+  mpz_init_set_ui(baseValue->d, 0);
+  baseValue->x.p = new_enode(p->type, offset + 2, p->pos);
+  if (offset) evalue_copy(&baseValue->x.p->arr[0], &p->arr[0]);
+  evalue_set_si(&baseValue->x.p->arr[offset], 0, 1);
+  evalue_set_si(&baseValue->x.p->arr[offset + 1], 1, 1);
+  isl_qpolynomial *base = isl_qpolynomial_from_evalue(isl_space_copy(space), baseValue);
+  evalue_free(baseValue);
+  isl_qpolynomial *result = convertExpression(isl_space_copy(space), &p->arr[p->size - 1]);
+  for (int i = p->size - 2; i >= offset; --i)
+    result = isl_qpolynomial_add(
+        isl_qpolynomial_mul(result, isl_qpolynomial_copy(base)),
+        convertExpression(isl_space_copy(space), &p->arr[i]));
+  isl_qpolynomial_free(base);
+  isl_space_free(space);
+  return result;
+}
+
+// Preserve the complete constraint row: flag, coefficients, constant.
 const Matrix *chamberFacets(const Ring *R, const Polyhedron *D)
 {
-  const unsigned dim = D->Dimension;
-  size_t nrows = 0;
-  for (unsigned i = 0; i < D->NbConstraints; i++)
-    if (mpz_sgn(D->Constraint[i][0]) != 0) nrows++;
-
-  MatrixConstructor mat(R->make_FreeModule(nrows), dim);
-  size_t row = 0;
-  for (unsigned i = 0; i < D->NbConstraints; i++)
-    {
-      if (mpz_sgn(D->Constraint[i][0]) == 0) continue;
-      for (unsigned j = 0; j < dim; j++)
-        mat.set_entry(row, j, R->from_int(D->Constraint[i][j + 1]));
-      row++;
-    }
+  MatrixConstructor mat(R->make_FreeModule(D->NbConstraints), D->Dimension + 2);
+  for (unsigned i = 0; i < D->NbConstraints; ++i)
+    for (unsigned j = 0; j < D->Dimension + 2; ++j)
+      mat.set_entry(i, j, R->from_int(D->Constraint[i][j]));
   return mat.to_matrix();
 }
 
@@ -181,58 +256,72 @@ const Matrix /* or null */ *rawBarvinokEnumerate(const Matrix *M, const Matrix *
 {
   try
     {
+      if (!M->get_ring()->is_ZZ() || !C->get_ring()->is_ZZ())
+        throw exc::engine_error("barvinok: expected matrices over ZZ");
+      if (C->n_cols() < 2 || M->n_cols() < C->n_cols())
+        throw exc::engine_error("barvinok: invalid constraint dimensions");
       const Ring *R = M->get_ring();
 
       struct barvinok_options *options = barvinok_options_new_with_defaults();
-      isl_ctx *ctx = isl_ctx_alloc_with_options(&barvinok_options_args, options);
+      std::unique_ptr<isl_ctx, decltype(&isl_ctx_free)> context(
+          isl_ctx_alloc_with_options(&barvinok_options_args, options), isl_ctx_free);
+      isl_ctx *ctx = context.get();
       options->chambers = BV_CHAMBERS_ISL;
 
       BarvinokMatrix *Pm = toPolyLibMatrix(M);
       Polyhedron *P = Constraints2Polyhedron(Pm, options->MaxRays);
       Matrix_Free(Pm);
+      std::unique_ptr<Polyhedron, decltype(&Domain_Free)> polyhedron(P, Domain_Free);
 
       BarvinokMatrix *Cm = toPolyLibMatrix(C);
       Polyhedron *Ctx = Constraints2Polyhedron(Cm, options->MaxRays);
       Matrix_Free(Cm);
+      std::unique_ptr<Polyhedron, decltype(&Domain_Free)> parameterDomain(Ctx, Domain_Free);
 
       evalue *EP = barvinok_enumerate_with_options(P, Ctx, options);
+      if (!EP) throw exc::engine_error("barvinok: enumeration failed");
+      if (!EVALUE_IS_ZERO(*EP) &&
+          (mpz_sgn(EP->d) != 0 || !EP->x.p || EP->x.p->type != partition))
+        {
+          evalue_free(EP);
+          throw exc::engine_error("barvinok: expected a finite piecewise enumeration");
+        }
       Enumeration *en = partition2enumeration(EP);
+      std::unique_ptr<Enumeration, decltype(&Enumeration_Free)> enumeration(en, Enumeration_Free);
 
-      std::vector<ChamberData> chambers;
-      unsigned nparam = 0;
+      // ChamberData holds GC-managed Matrix pointers; the collector must
+      // scan the backing storage while later chambers are being built.
+      gc_vector<ChamberData> chambers;
+      unsigned nparam = C->n_cols() - 2;
       isl_size maxDivs = 0;
       for (Enumeration *node = en; node != nullptr; node = node->next)
         {
           nparam = node->ValidityDomain->Dimension;
           ChamberData cd;
-          cd.facets = chamberFacets(R, node->ValidityDomain);
 
+          validateExpression(&node->EP);
           isl_space *space = isl_space_params_alloc(ctx, nparam);
-          // NOTE: for some degenerate chambers this hits a real barvinok/isl
-          // bug -- evalue_isl.c's assertion `e->x.p->type == polynomial ||
-          // flooring || fractional` fails and aborts the whole process (not
-          // a catchable C++ exception). See the FIXME on the disabled
-          // benchmark assertion in Chambers.m2 for a concrete repro.
-          isl_qpolynomial *qp = isl_qpolynomial_from_evalue(space, &node->EP);
+          isl_qpolynomial *qp = convertExpression(space, &node->EP);
+          if (!qp) throw exc::engine_error("barvinok: quasipolynomial conversion failed");
+          std::unique_ptr<isl_qpolynomial, decltype(&isl_qpolynomial_free)> polynomial(qp, isl_qpolynomial_free);
           isl_size ndivs = isl_qpolynomial_dim(qp, isl_dim_div);
+          if (ndivs < 0) throw exc::engine_error("barvinok: invalid floor dimensions");
           if (ndivs > maxDivs) maxDivs = ndivs;
 
           TermCollectorData ud{nparam, ndivs, &cd, false};
-          isl_qpolynomial_foreach_term(qp, collectTerm, &ud);
-          isl_qpolynomial_free(qp);
+          if (isl_qpolynomial_foreach_term(qp, collectTerm, &ud) < 0)
+            throw exc::engine_error("barvinok: term extraction failed");
 
-          chambers.push_back(std::move(cd));
+          // A PolyLib domain may be a union, linked through next.
+          for (const Polyhedron *domain = node->ValidityDomain; domain; domain = domain->next)
+            {
+              cd.facets = chamberFacets(R, domain);
+              chambers.push_back(cd);
+            }
         }
 
-      Enumeration_Free(en);  // this also frees the data reachable from EP;
-                             // calling evalue_free(EP) afterwards double-frees
-                             // (the top-level `evalue` struct itself is not
-                             // freed here, and leaks a few bytes per call --
-                             // partition2enumeration doesn't expose a way to
-                             // release just the outer struct safely)
-      Polyhedron_Free(P);
-      Polyhedron_Free(Ctx);
-      isl_ctx_free(ctx);  // also frees options, which it took ownership of
+      // The owners above release enumeration, domains and context on errors too.
+      // partition2enumeration already freed EP itself.
 
       // row = [tag, chamberIndex, index, data...]; data is zero-padded on
       // the right to a common width, wide enough for the widest row kind
@@ -251,11 +340,12 @@ const Matrix /* or null */ *rawBarvinokEnumerate(const Matrix *M, const Matrix *
           const ChamberData &cd = chambers[ci];
           for (size_t i = 0; i < cd.facets->n_rows(); i++)
             {
-              mat.set_entry(row, 0, R->from_long(0));  // tag: facet
+              mat.set_entry(row, 0, R->from_long(
+                  mpz_sgn(cd.facets->elem(i, 0).get_mpz()) ? 0 : 3));
               mat.set_entry(row, 1, R->from_long(ci));
               mat.set_entry(row, 2, R->from_long(i));
-              for (size_t j = 0; j < nparam; j++)
-                mat.set_entry(row, 3 + j, cd.facets->elem(i, j));
+              for (size_t j = 0; j <= nparam; j++)
+                mat.set_entry(row, 3 + j, cd.facets->elem(i, j + 1));
               row++;
             }
           for (size_t i = 0; i < cd.divdefs.size(); i++)

@@ -16,7 +16,8 @@ r = 2 -- number of parameters (= numcols ctx - 2)
 
 -- rawBarvinokEnumerate returns a single ZZ matrix of tagged rows
 -- [tag, chamberIndex, index, data...], entirely numeric (no strings):
---   tag 0 (facet):  data = facet coefficients (r values)
+--   tag 0 (inequality): data = coefficients (r values), constant
+--   tag 3 (equality):   data = coefficients (r values), constant
 --   tag 1 (divdef): data = [coeff_0..coeff_{r-1}, const, denom] for the
 --                   index-th floor()/div term's affine argument
 --   tag 2 (term):   data = [coeffNum, coeffDen, exp_0..exp_{r-1},
@@ -56,3 +57,13 @@ scan(values chambers, (C, f) ->
     scan({(4,1), (10,2), (7,3)}, (t0,t1) ->
         if contains(C, matrix{{t0},{t1}}) then
         assert(f(t0,t1) == count(t0,t1))))
+
+-- Input validation must report an error before reading non-ZZ ring elements.
+assert not try (rawBarvinokEnumerate(raw (QQ ** m), raw ctx); true) else false
+assert not try (rawBarvinokEnumerate(raw m, raw map(ZZ^0,ZZ^1,0)); true) else false
+
+-- Affine context offsets are part of the result, not silently dropped.
+oneParameter = matrix{{0,1,2,-1,0},{1,1,0,0,0},{1,0,1,0,0}}
+shiftedContext = matrix{{1,1,-2}}
+shiftedRows = entries map(ZZ, rawBarvinokEnumerate(raw oneParameter, raw shiftedContext))
+assert any(shiftedRows, row -> row#0 == 0 and row#3 == 1 and row#4 == -2)

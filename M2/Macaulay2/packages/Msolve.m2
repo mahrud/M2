@@ -1,20 +1,19 @@
 newPackage(
-	"Msolve",
-	Version => "1.24.06", 
-    	Date => "September 2025",
-    	Authors => {{Name => "Martin Helmer", 
-		  Email => "martin.helmer@swansea.ac.uk", 
-		  HomePage => "http://martin-helmer.com/"}, {Name => "Mike Stillman", 
-		  Email => "mikestillman1@gmail.com",
-		  HomePage => "https://mikestillman.github.io"},{Name => "Anton Leykin",
-		  Email => "leykin@math.gatech.edu", 
-		  HomePage => "https://antonleykin.math.gatech.edu/"}},
-	  Keywords => {"Groebner Basis Algorithms" , "Interfaces"},
-	Headline => "interface to the msolve library for solving multivariate polynomial systems using Groebner Bases",
-	PackageImports => { "Elimination", "Saturation" },
-    	AuxiliaryFiles => true,
-	DebuggingMode => false
-	)
+    "Msolve",
+    Version => "1.26.08",
+    Date => "August 2026",
+    Authors => {
+        { Name => "Martin Helmer",  Email => "martin.helmer@swansea.ac.uk", HomePage => "http://martin-helmer.com/" },
+        { Name => "Mike Stillman",  Email => "mikestillman1@gmail.com", HomePage => "https://mikestillman.github.io" },
+        { Name => "Anton Leykin",   Email => "leykin@math.gatech.edu",      HomePage => "https://antonleykin.math.gatech.edu/" },
+        { Name => "Mahrud Sayrafi", Email => "mahrud@mcmaster.ca",          HomePage => "https://mahrud.github.io/" },
+        },
+    Keywords => {"Groebner Basis Algorithms" , "Interfaces"},
+    Headline => "interface to the msolve library for solving multivariate polynomial systems using Groebner Bases",
+    PackageImports => { "Elimination", "Saturation" },
+    AuxiliaryFiles => true,
+    DebuggingMode => false
+    )
 
 ---------------------------------------------------------------------------
 
@@ -25,11 +24,21 @@ export{
     "msolveRUR",
     "msolveLeadMonomials",
     "msolveRealSolutions",
+    "msolveSetup",
     "QQi",
     }
 
-importFrom_Core { "raw", "rawMatrixReadMsolveFile", "rawMatrixWriteMsolveFile",
-    "rawMsolveGB", "rawMsolveSaturate", "rawMsolvePresent" }
+importFrom_Core {
+    "raw",
+    "rawMatrixReadMsolveFile",
+    "rawMatrixWriteMsolveFile",
+    --
+    "rawMsolveGB",
+    "rawMsolveSaturate",
+    "rawMsolvePresent",
+    --
+    "ContainmentHooks",
+    }
 
 -- Direct in-memory interface to msolve's F4, with no temporary files and no
 -- string conversion in either direction. Everything the engine cannot take
@@ -51,14 +60,19 @@ isGRevLexEngineRing = R -> (
 -- coefficients msolve cannot represent; those still go through toMsolveRing,
 -- which flattens them first
 msolveEngineUsable = m -> (
-    if not rawMsolvePresent() or numrows m =!= 1 then return false;
+    if not rawMsolvePresent()
+    or numrows m =!= 1 then return false;
     R := ambient first flattenRing ring m;
+    kk := coefficientRing R;
     instance(R, PolynomialRing)
-    and isField (kk := coefficientRing R)
-    and char kk != 0 and char kk <= 2^31
+    and isField kk
+    and char kk != 0
+    and char kk <= 2^31
     and precision kk === infinity
     and not instance(kk, GaloisField)
     and isGRevLexEngineRing R)
+
+---------------------------------------------------------------------------
 
 -- A Groebner basis of the one-rowed matrix m, eliminating the first elim
 -- variables. msolve knows nothing of quotient rings, so over R = S/J the
@@ -67,7 +81,8 @@ msolveEngineUsable = m -> (
 -- whose lead term already lies in in(J) are dropped. Compare with fast-kernel.m2.
 msolveGBMatrix = (m, elim, opts) -> (
     if not msolveEngineUsable m then return null;
-    (threads, verbosity) := (min(opts.Threads, allowableThreads), opts.Verbosity);
+    threads := opts.Threads ?? allowableThreads;
+    verbosity := opts.Verbosity ?? gbTrace;
     (R0, phi) := flattenRing ring m;
     S := ambient R0;
     if S === R0 then return map(S, rawMsolveGB(raw sub(matrix m, S), elim, threads, verbosity));
@@ -91,7 +106,7 @@ msolveSaturateEngine = (m, f, opts) -> (
     -- trailing generators, so quotients are left to the executable for now
     if S =!= R0 then return null;
     map(S, rawMsolveSaturate(raw sub(matrix m, S), raw sub(matrix {{f}}, S),
-	    min(opts.Threads, allowableThreads), opts.Verbosity)))
+            opts.Threads ?? allowableThreads, opts.Verbosity ?? gbTrace)))
 
 -- used in msolveEliminate
 importFrom_Core { "monoidIndices" }
@@ -111,19 +126,17 @@ if msolveProgram === null then (
     msolveProgram = findProgram("msolve", "true", Verbose => debugLevel > 0))
 
 msolveDefaultOptions = new OptionTable from {
-    Threads => allowableThreads,
-    Verbosity => 0,
-    }
+    Threads => null, Verbosity => null }
 
 runMsolve = (mIn, mOut, args, opts) -> runProgram(msolveProgram,
     demark_" " { args,
-	"-t", toString opts.Threads,
-	"-v", toString opts.Verbosity,
+	"-t", toString(opts.Threads ?? allowableThreads),
+	"-v", toString(opts.Verbosity ?? gbTrace),
 	"-f", toString mIn,
 	"-o", toString mOut },
     KeepFiles => true,
     RaiseError => true,
-    Verbose => opts.Verbosity > 0)
+    Verbose => (opts.Verbosity ?? gbTrace) > 0)
 
 -- e.g. turns x_(0,0)... to p_0...
 toMsolveRing = I -> (
@@ -192,6 +205,10 @@ readMsolveList = mOutStr -> (
     mOutStr = first separate(":", mOutStr);
     mOutStr)
 
+---------------------------------------------------------------------------
+-- Core msolve algorithm calls
+---------------------------------------------------------------------------
+
 msolveGB = method(TypicalValue => Matrix, Options => msolveDefaultOptions)
 msolveGB Ideal := opts -> I0 -> (
     if (G := msolveGBEngine(generators I0, 0, opts)) =!= null
@@ -199,7 +216,6 @@ msolveGB Ideal := opts -> I0 -> (
     (S, K, I) := toMsolveRing I0;
     mOut := msolve(S, K, I_*, "-g 2", opts);
     gens forceGB readMsolveOutputFile(ring I0, mOut))
--- TODO: add as a hook for gb
 
 importFrom_Core "numallvars"
 msolveLeadMonomials = method(TypicalValue => Matrix, Options => msolveDefaultOptions)
@@ -237,7 +253,6 @@ msolveEliminate(Ideal,        List) := Ideal => opts -> (I0, elimvars) -> (
     then return ideal substitute(G, vars S');
     mOut := msolve(S, K, I_*, "-g 2 -e " | length elimIndices, opts);
     ideal readMsolveOutputFile(S', mOut))
--- TODO: add as a hook for eliminate
 
 msolveSaturate = method(TypicalValue => Matrix, Options => msolveDefaultOptions)
 msolveSaturate(Ideal, RingElement) := opts -> (I0, f0) -> (
@@ -250,9 +265,140 @@ msolveSaturate(Ideal, RingElement) := opts -> (I0, f0) -> (
     -- msolve expects a list of the generators of the ideal followed by f
     mOut := msolve(S, K, I_* | {f}, "-S -g 2", opts);
     gens forceGB readMsolveOutputFile(ring I0, mOut))
-addHook((saturate, Ideal, RingElement), Strategy => Msolve,
-    -- msolveSaturate doesn't use any options of saturate, like DegreeLimit, etc.
-    (opts, I, f) -> try ideal msolveSaturate(I, f))
+
+--------------------------------------------------------------------------------
+-- Routing Macaulay2's own commands through msolve
+--------------------------------------------------------------------------------
+
+-- Everything below is opt in: calling msolveSetup() redirects gb,
+-- groebnerBasis, eliminate and kernel to msolve whenever msolve can handle the
+-- input, and leaves Macaulay2's own implementation in charge otherwise.
+-- Compare with fast-kernel.m2, which this generalizes.
+
+M2DefaultGB        = lookup(gb, Matrix)
+M2DefaultGBasis    = lookup(groebnerBasis, Matrix)
+M2DefaultEliminate = lookup(eliminate, List, Ideal)
+
+-- true if msolve is applicable to the one-rowed matrix m
+msolveApplicable = m -> m != 0 and numrows m === 1 and msolveEngineUsable m
+
+-- A GroebnerBasis object for m, computed by msolve and declared with forceGB.
+-- Returns null when msolve does not apply, so callers can fall back.
+msolveForceGB = (m, elim, opts) -> (
+    if not msolveApplicable m then return null;
+    if (G := msolveGBMatrix(m, elim, opts)) === null then return null;
+    G = forceGB G;
+    -- records that no Hilbert function hint was needed, as gb.m2 would
+    G#"rawGBSetHilbertFunction log" = true;
+    G)
+
+-- The same variables in the same order, but with a plain grevlex order: msolve
+-- expresses an elimination by the length of a leading block of variables rather
+-- than by the monomial order of the ring, so the block order that
+-- eliminationRing produces is not what should be handed to it.
+msolveGRevLexRing = R -> (
+    A := ambient R;
+    (coefficientRing A)(monoid [Variables => numgens A, Degrees => degrees A]))
+
+-- A Groebner basis of the one-rowed matrix m for the order eliminating the
+-- first e variables, returned as a pair (S1, G) with G a matrix over the plain
+-- grevlex ring S1 on the same variables. This is the trick fast-kernel.m2 uses:
+-- the ring m comes from -- whether it is the block ordered ring produced by
+-- eliminationRing or by graphIdeal -- carries an order msolve cannot represent,
+-- but msolve does not need it, since it takes the elimination as a block length.
+-- A quotient contributes its relations to the generators, as in msolveGBMatrix.
+-- Returns null when msolve does not apply.
+msolveElimGB = (m, e) -> (
+    if not rawMsolvePresent() then return null;
+    R1 := ring m;
+    A1 := ambient R1;
+    S1 := msolveGRevLexRing R1;
+    mm := lift(matrix m, A1);
+    if A1 =!= R1 then mm = mm | presentation R1;
+    m1 := substitute(mm, vars S1);
+    if not msolveApplicable m1 then return null;
+    G := msolveGBMatrix(m1, e, msolveDefaultOptions);
+    if G === null then return null;
+    -- an element lies in the elimination ideal exactly when it does not involve
+    -- any of the first e variables; those coming from the relations of a
+    -- quotient map to zero later on and so contribute nothing
+    (S1, matrix(S1, {select(first entries G, f -> all(e, i -> degree(S1_i, f) === 0))})))
+
+-- I intersected with the subring on the variables other than v, computed by
+-- msolve and returned as an ideal of ring I. Returns null when msolve does not
+-- apply. Compare with eliminate in fast-kernel.m2.
+msolveEliminationGB = (I, v) -> (
+    R := ring I;
+    if I == 0 then return null;
+    idx := unique monoidIndices_R v;
+    -- puts the variables to be eliminated first, which is the form msolve wants
+    (toR1, toR) := eliminationRing(idx, R);
+    J := toR1 I;
+    result := msolveElimGB(generators J, #idx);
+    if result === null then return null;
+    (S1, G) := result;
+    ideal toR substitute(G, vars ring J))
+
+msolveGBHook = options gb >> opts -> m -> (
+    -- msolve computes a full reduced basis, so a subring or degree limited
+    -- request has to go back to Macaulay2's own implementation
+    if opts.DegreeLimit =!= {} or opts.SubringLimit =!= infinity
+    or opts.ChangeMatrix or opts.Syzygies then return null;
+    msolveForceGB(m, 0, msolveDefaultOptions))
+
+-- msolveSetup() installs all of them; msolveSetup {gb, eliminate} a selection
+msolveSetup = arg -> (
+    install := if instance(arg, VisibleList) then toList arg else {arg};
+    if #install == 0 then install = {gb, groebnerBasis, eliminate, kernel, saturate, ContainmentHooks};
+    printerr("installing msolve hooks for ", install);
+
+    if not rawMsolvePresent() then printerr(
+	"warning: this Macaulay2 was not built against the msolve library; ",
+	"msolveSetup will route through the msolve executable instead");
+
+    if member(gb, install) then
+    gb Matrix := opts -> m -> (
+        msolveGBHook(opts, m) ?? (M2DefaultGB opts)(m));
+
+    if member(groebnerBasis, install) then
+    groebnerBasis Matrix := opts -> m -> (
+        generators msolveGBHook(opts, m) ?? (M2DefaultGBasis opts)(m));
+
+    if member(eliminate, install) then
+    eliminate(List, Ideal) := Ideal => (v, I) -> (
+        R := ring I;
+        if #v === 0 then return I;
+        if any(v, x -> ring x =!= R)
+        then error "expected a list of elements in the ring of the ideal";
+        msolveEliminationGB(I, v) ?? M2DefaultEliminate(v, I));
+
+    if member(kernel, install) then
+    addHook((kernel, RingMap), Strategy => Msolve, (opts, f) -> (
+	    (F, R) := (target f, source f);
+	    if not isAffineRing R or not isAffineRing F
+	    or coefficientRing R =!= coefficientRing F
+	    or opts.?SubringLimit and opts.SubringLimit =!= infinity then return null;
+	    -- the kernel is what survives eliminating the variables of the target from the graph ideal
+	    g := generators graphIdeal f;
+	    n1 := numgens F;
+	    result := msolveElimGB(g, n1);
+	    if result === null then return null;
+	    (S1, G) := result;
+	    mapback := map(R, ring g, map(R^1, R^n1, 0) | vars R);
+	    ideal mapback substitute(G, vars ring g)));
+
+    if member(saturate, install) then
+    addHook((saturate, Ideal, RingElement), Strategy => Msolve,
+	(opts, I, f) -> try ideal msolveSaturate(I, f));
+
+    -- by default, Ideal == ZZ calls rawGBContains
+    if member(ContainmentHooks, install) then
+    addHook(ContainmentHooks, Strategy => Msolve,
+        (f, g) -> f % msolveGBHook g == 0);
+
+    -- TODO: what other rawGB... compiled functions can use msolve?
+    -- TODO: try out pushforward using msolve?
+    )
 
 --------------------------------------------------------------------------------
 -- Rational interval type, constructors, and basic methods

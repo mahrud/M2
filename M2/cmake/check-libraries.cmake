@@ -145,8 +145,8 @@ find_package(GMP	6.0.0 REQUIRED)
 #  fflas_ffpack	Finite Field Linear Algebra Routines	(needs gmp, givaro + LAPACK)
 
 set(LIBRARY_OPTIONS
-  Eigen3 BDWGC MPFR MPFI NTL Flint Factory Frobby cddlib MPSolve
-  GTest GLPK Givaro FFLAS_FFPACK Normaliz)
+  Eigen3 BDWGC MPFR MPFI NTL Flint Factory Frobby cddlib
+  GTest GLPK Givaro FFLAS_FFPACK Normaliz MSolve MPSolve)
 
 # A cached <Package>_DIR outranks CMAKE_PREFIX_PATH, so drop it for anything we
 # intend to build ourselves before searching for it below.

@@ -508,8 +508,9 @@ endif()
 
 # https://github.com/algebraic-solving/msolve
 ExternalProject_Add(build-msolve
-  URL               https://github.com/algebraic-solving/msolve/archive/refs/tags/v0.11.0.tar.gz
-  URL_HASH          SHA256=0f4e8276cacc26eb6abef47982dcb39a6d98d17c5a20b34488d6fd8676d4822d
+  URL               https://codeload.github.com/mahrud/msolve/tar.gz/ea3ee736d791e05d4f8eed7f3c21dfd140c88c28
+  URL_HASH          SHA256=6af74c0af53c5506b77351e0509c6180f71a433927cba5d097ea49a758a3331b
+  DOWNLOAD_NAME     msolve-ea3ee736.tar.gz
   PREFIX            libraries/msolve
   SOURCE_DIR        libraries/msolve/build
   DOWNLOAD_DIR      ${CMAKE_SOURCE_DIR}/BUILD/tarfiles

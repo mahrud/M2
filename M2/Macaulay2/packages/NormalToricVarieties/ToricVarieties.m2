@@ -3,6 +3,8 @@
 ------------------------------------------------------------------------------
 KK = QQ  -- global base ring
 
+importFrom_Core { "raw", "rawSimplicialFan", "rawSmoothFan" }
+
 --- kludge to access parts of the 'Core'
 hasAttribute = value Core#"private dictionary"#"hasAttribute";
 getAttribute = value Core#"private dictionary"#"getAttribute";
@@ -635,11 +637,40 @@ regularSubdivisionLocal (NormalToricVariety, List, List) := (X,s,w) -> (
     Y 
     );    
 
+packEngineCones = cones -> {#cones} | flatten apply(cones, sigma -> {#sigma} | sigma)
+unpackEngineFan = M -> (
+    -- note: rows of M are zero padded out to a common width, so the range
+    -- passed to take must be exact; {2, 1+row#1} is row#1 entries, inclusive.
+    rows := entries M;
+    raylist  := new MutableList;
+    conelist := new MutableList;
+    for row in rows do (
+        -- [0, dimension, coordinates of rho]
+        if row#0 == 0 then  raylist##raylist  = take(row, {2, 1+row#1});
+        -- [1, numgens, ray indices in sigma]
+        if row#0 == 1 then conelist##conelist = take(row, {2, 1+row#1});
+        );
+    (toList raylist, toList conelist))
+
 makeSimplicial = method (
     TypicalValue => NormalToricVariety,
     Options => {Strategy => 0}
     )
 makeSimplicial NormalToricVariety := opts -> X -> (
+    -- documented contract: an already simplicial X is returned as is.  The
+    -- Greedy loop below does this on its own by never entering its body, but
+    -- the engine path always rebuilds, so short circuit here for both.
+    if isSimplicial X then return X;
+    if opts.Strategy =!= "Greedy" then (
+        M := map(ZZ, rawSimplicialFan(raw matrix rays X,
+            packEngineCones max X, opts.Strategy, 0, 0, 0, debugLevel > 2));
+        (raylist, conelist) := unpackEngineFan M;
+        Z := normalToricVariety(raylist, conelist,
+            CoefficientRing => X.cache.CoefficientRing,
+            Variable        => X.cache.Variable);
+        Z.cache.toricBlowup = X;
+        return Z
+        );
     Y := X;
     while true do (
 	coneList := max Y;
@@ -659,7 +690,11 @@ makeSimplicial NormalToricVariety := opts -> X -> (
       	    	n := #s;
       	    	m := (n // 10) + 1;
       	    	w := apply (n, i -> random (2,100*m));
-      	    	Y = regularSubdivisionLocal (Y,s,w) )));
+                Y0 := Y;
+                Y = regularSubdivisionLocal (Y,s,w);
+                Y.cache.toricBlowup = Y0)
+            )
+        );
     Y 
     );
 
@@ -718,6 +753,19 @@ makeSmooth = method(
     Options => {Strategy => 0}
     )
 makeSmooth NormalToricVariety := opts -> X -> (
+    -- documented contract: an already smooth X is returned as is; cf. the
+    -- same short circuit in makeSimplicial.
+    if isSmooth X then return X;
+    if opts.Strategy =!= "Greedy" then (
+        M := map(ZZ, rawSmoothFan(raw matrix rays X,
+            packEngineCones max X, opts.Strategy, 0, 0, 0, debugLevel > 2));
+        (raylist, conelist) := unpackEngineFan M;
+        Z := normalToricVariety(raylist, conelist,
+            CoefficientRing => X.cache.CoefficientRing,
+            Variable        => X.cache.Variable);
+        Z.cache.toricBlowup = X;
+        return Z
+        );
     Y := X;
     while true do (
       	rayMatrix := transpose matrix rays Y;

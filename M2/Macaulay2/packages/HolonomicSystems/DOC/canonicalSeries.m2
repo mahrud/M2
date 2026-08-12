@@ -215,8 +215,6 @@ doc ///
     "truncatedCanonicalSeries"
 ///
 
-///
-
 doc ///
    Key
      distraction

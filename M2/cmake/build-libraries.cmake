@@ -41,18 +41,18 @@ string(REPLACE ";" " " COMPILEFLAGS "${COMPILE_OPTIONS}")
 string(TOUPPER "${CMAKE_BUILD_TYPE}" BUILD_TYPE)
 
 # C compiler flags
-set(CFLAGS   "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_${BUILD_TYPE}}")
+string(STRIP "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_${BUILD_TYPE}}" CFLAGS)
 
 # C++ compiler flags
-set(CXXFLAGS "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${BUILD_TYPE}}")
+string(STRIP "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${BUILD_TYPE}}" CXXFLAGS)
 
 # Linker flags
 string(REPLACE ";" " " LDFLAGS "${LINK_OPTIONS}")
 
 # SDK flags (CMake passes -isysroot to its own targets, but not to these)
 if(CMAKE_OSX_SYSROOT)
-  set(CFLAGS   "${CFLAGS} -isysroot ${CMAKE_OSX_SYSROOT}")
-  set(CXXFLAGS "${CXXFLAGS} -isysroot ${CMAKE_OSX_SYSROOT}")
+  string(STRIP "${CFLAGS} -isysroot ${CMAKE_OSX_SYSROOT}" CFLAGS)
+  string(STRIP "${CXXFLAGS} -isysroot ${CMAKE_OSX_SYSROOT}" CXXFLAGS)
   set(LDFLAGS  "${LDFLAGS} -isysroot ${CMAKE_OSX_SYSROOT}")
 endif()
 

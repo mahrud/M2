@@ -821,82 +821,82 @@ cohomology(ZZ, ProjectiveVariety, CoherentSheaf) := Module => opts -> (p, X, F) 
 cohomology(ZZ,          SheafOfRings) := Module => opts -> (p,    O) -> cohomology(p, O^1, opts)
 cohomology(ZZ, Variety, SheafOfRings) := Module => opts -> (p, X, O) -> cohomology(p, X, O^1, opts)
 
--- This function "cohomologyByLocalDuality" returns a sequence (b0, b1, M0),
--- meaning that M0 is a module that maps to H^i(X, F(*)) (with i > 0),
--- the map is an isomorphism in degrees at least b0 (with b0 <= the input b),
--- and the map is surjective in degrees at least b1.
--- (These bounds need not be optimal.) Here F can be a coherent sheaf on a closed subspace
--- of a weighted projective space.
+-- HH^p(F(>=b), Strategy => Local)
 --
--- This is essentially Macaulay2's function for local cohomology from local.m2, adjusted to interpret
--- the truncation option correctly when the ring has generators in several degrees.
---
+-- This is essentially the local cohomology algorithm from m2/local.m2,
+-- but adjusted to interpret the truncation option correctly in the weighted case
+-- TODO: remove m2/local.m2 and use this for HH^ZZ(Module), and add HH_B^ZZ(Module)
 cohomologyByLocalDuality = (opts, X, i, F, bound) -> (
-    -- this is local cohomology for the maximal ideal
-    if bound == -infinity then error "not implemented yet";
-    R2 := ring module F;
+    -- This computes the local cohomology HH_m^i(M) at the maximal ideal m.
+    -- When i > 1, this is a graded R-module which maps to HH^(i-1)(X, F(*))
+    -- and is an isomorphism in degrees >= b0 (with b0 <= the input b)
+    -- and is a surjection in degrees >= b1.
+    R := ring module F;
     M := torsionFreeLift F;
-    R1 := ring M; -- R1 is a graded polynomial ring, and M is a simplified R1-module that represents the sheaf F.
-    degs := degrees R1;
-    n := #degs; -- So P = Proj R1 has dimension n-1.
-    sumOfWeights := flatten sum degs;
-    -- Thus sumOfWeights = sum_i |x_i|, where R1 = k[x_0,...,x_(n-1)].
-    -- Note that degrees R1 should be a list of the form {{1},{9},{15},{22}}, hence the "first".
-    --
+    S := ring M;
+    n := numgens S; -- 1 + dim Proj S
     -- Macaulay2's function for local cohomology (corrected below)
     -- gives accurate answers even if R has generators in different degrees;
-    -- but the degree from which it starts computing is off by sigma = sumOfWeights - n,
-    -- which explains the change made here to the definition of the dualizing module ww.
-    -- If H^i(X, F(*)) is bounded below, however, then that is irrelevant;
+    -- but the degree from which it starts computing is off by sigma = w - n,
+    -- which explains the change made here to the definition of the dualizing module w.
+    -- If HH^i(X, F(*)) is bounded below, however, then that is irrelevant;
     -- the output is the whole cohomology, regardless of the given bound.
-    R1.cache ??= new MutableHashTable;
-    ww := R1.cache.Dualizing ??= R1^{-sumOfWeights};
-    -- We fix the dualizing module ww, as a graded R-module. As a result, Macaulay2 automatically remembers Ext^(n-i)(M, ww),
+    w := S.cache.Dualizing ??= S^{-sum degrees S};
+    -- We fix the dualizing module w, as a graded S-module.
+    -- As a result, Macaulay2 automatically remembers Ext^(n-i)(M, w),
     -- in case another function has computed that module earlier.
-    E := minimalPresentation Ext^(n-i)(M,ww);
-    complete := false;
+    E := minimalPresentation Ext^(n-i)(M, w);
+    --
+    -- initial confidence interval
+    bounds := ({bound}, {bound});
     result := if dim E <= 0 then (
-	complete = true;
-	Ext^n(E, ww))
+	bounds = ({-infinity}, {-infinity});
+	Ext^n(E, w))
     else (
-	topdegree := -(first min degrees E); -- In this case, H^i(X, F(*)) is unbounded below,
+        if bound === -infinity then error "the cohomology module is not finitely generated";
+	topdegree := - first min degrees E;
+	-- In this case, HH^i(X, F(*)) is unbounded below,
 	-- and topdegree is the top degree in which it is not zero.
-	if bound > topdegree then return (topdegree + 1, topdegree + 1, R2^0);
-	truncatedDual(E, bound, sumOfWeights));
-    -- output = minimalPresentation (result ** R2); -- DELETE. (We don't need to return a minimal presentation.)
-    output := result ** R2; -- This can be somewhat slow, because computing the tensor product requires Macaulay2
-    -- to find a presentation of the R1-module "result" (which will usually be given as a subquotient). This happens even though
-    -- "result" is already the R1-module underlying an R2-module. At least Macaulay2's tensor product algorithm
-    -- avoids finding a presentation in the case when R1 = R2.
-    if complete then (-infinity, -infinity, output)
-    else (bound, bound, output))
+	if bound > topdegree then return (
+	    output := R^0;
+	    output.cache.interval = ({topdegree + 1}, {topdegree + 1});
+	    output);
+	truncatedDual(E, bound));
+    --
+    output = result ** R; -- This can be somewhat slow, because computing the tensor product requires Macaulay2
+    -- to find a presentation of the S-module "result" (which will usually be given as a subquotient).
+    -- This happens even though "result" is already the S-module underlying an R-module.
+    -- At least Macaulay2's tensor product algorithm avoids finding a presentation in the case when S = R.
+    output.cache.interval = bounds;
+    output)
 
--- Given a graded module M over a graded polynomial ring, return a graded module
--- that agrees with the k-dual of M in degrees >= -e. For speed,
--- the output may be nonzero in degrees less than e. A precursor of this command
--- is in Macaulay2's file "local.m2". The polynomial ring may have generators in different degrees.
--- For convenience, we include the sum of the weights of the ring as a third input.
-truncatedDual = (M, e, sumOfWeights) -> (
-    -- find (k-dual M), truncated in degrees >= e.
+-- Given a graded module E over a (possibly nonstandard) graded polynomial ring S over kk,
+-- return a graded module that agrees with the kk-dual of E in degrees >= -e.
+-- cf. truncatedDual in m2/local.m2.
+-- The output of this version may be nonzero in degrees less than e for speed.
+truncatedDual = (E, e) -> (
+    -- find kk-dual of E, truncated in degrees >= e.
     -- depends on truncate methods
-    R := ring M;
-    n := numgens R;
-    degs := degrees R; -- This is a list of the form {{1},{9},{15},{22}}, say.
-    R.cache ??= new MutableHashTable;
-    ww := R.cache.Dualizing ??= R^{-sumOfWeights};
-    -- We will define M1 to be a quotient module of M that has finite length and that agrees with M in degrees at most -e.
-    degList := degrees M; -- The degrees of the generators of M, in the form {2,3,...}.
-    gensM := generators M;
-    sourceM := source gensM;
-    gensToKill := positions(degList, i -> (i  > {-e})); -- We will kill these generators in M1.
-    gensToKeep := positions(degList, i -> (i <= {-e}));
-    rels1 := apply(gensToKill, i -> M_i);
-    rels2 := flatten apply(gensToKeep, i -> apply(n, j -> ((R_j)^-((degList#i#0 - 1 + e)//degs#j#0)*(M_i))));
-    -- That is, multiply each generator of M with degree d_i <= -e by each variable x_j to the power roundup((-e+1-d_i)/a_j).
-    rels12 := rels1 | rels2;
-    M1 := minimalPresentation (M / image map(M, , matrix rels12)); -- At the moment, just writing M/rels12 would typically not
-    -- be recognized by Macaulay2 as being homogeneous, hence this more complex formulation.
-    Ext^n(M1,ww))
+    S := ring E;
+    n := numgens S;
+    degs := degrees S;
+    --
+    -- We will define E1 to be a quotient module of E that has finite length
+    -- and that agrees with E in degrees at most -e.
+    degsE := degrees E; -- The degrees of the generators of E, in the form {2,3,...}.
+    gensToKill := positions(degsE, i -> i  > {-e}); -- We will kill these generators in E1.
+    gensToKeep := positions(degsE, i -> i <= {-e});
+    rels1 := apply(gensToKill, i -> E_i);
+    -- multiply each generator of E with degree d_i <= -e
+    -- by each variable x_j to the power roundup((-e+1-d_i)/a_j).
+    rels2 := flatten apply(gensToKeep,
+	i -> apply(n, j -> ((S_j)^-((degsE#i#0 - 1 + e) // degs#j#0) * E_i)));
+    -- At the moment, just writing E/(rels1|rels2) would typically not
+    -- be homogeneous, hence this more complex formulation.
+    E1 := minimalPresentation (E / image map(E, , matrix(rels1 | rels2)));
+    --
+    w := S.cache.Dualizing ??= S^{-sum degs};
+    Ext^n(E1, w))
 
 -----------------------------------------------------------------------------
 -- Module of twisted global sections Γ_*(F)

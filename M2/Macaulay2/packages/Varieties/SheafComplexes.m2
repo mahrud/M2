@@ -639,12 +639,9 @@ truncateForRHom = (M, N, d, m) -> (
             truncate(r, M)))
     else M)
 
--- TODO: turn this into a functor
-RHom = method()
-RHom(CoherentSheaf, CoherentSheaf) :=
-RHom(CoherentSheaf, Complex) :=
-RHom(Complex, CoherentSheaf) := Complex => (C, D) -> RHom(complex C, complex D)
-RHom(Complex,       Complex) := Complex => (C, D) -> (
+-- Module complexes representing C and D on the same projective space.
+-- Restrict to polynomial coordinate rings: ambient Ext need not equal intrinsic Ext.
+modulesForRHom = (C, D) -> (
     if not instance(variety C, ProjectiveVariety)
     then error "expected sheaves on a projective variety";
     assertSameVariety(C, D);
@@ -654,6 +651,15 @@ RHom(Complex,       Complex) := Complex => (C, D) -> (
     N := liftComplex module D;
     if not isAffineRing ring M
     then error "expected sheaves on a variety over a field";
+    (M, N))
+
+-- TODO: turn this into a functor
+RHom = method()
+RHom(CoherentSheaf, CoherentSheaf) :=
+RHom(CoherentSheaf, Complex) :=
+RHom(Complex, CoherentSheaf) := Complex => (C, D) -> RHom(complex C, complex D)
+RHom(Complex,       Complex) := Complex => (C, D) -> (
+    (M, N) := modulesForRHom(C, D);
     M = truncateForRHom(M, N, 0, infinity);
     part(0, Hom(res M, N, DegreeLimit => 0))
     )
@@ -663,15 +669,7 @@ RHom(CoherentSheaf, CoherentSheaf, ZZ) :=
 RHom(CoherentSheaf, Complex,       ZZ) :=
 RHom(Complex, CoherentSheaf, ZZ) := Complex => (C, D, d) -> RHom(complex C, complex D, d)
 RHom(Complex, Complex,       ZZ) := Complex => (C, D, d) -> (
-    if not instance(variety C, ProjectiveVariety)
-    then error "expected sheaves on a projective variety";
-    assertSameVariety(C, D);
-    if not instance(ring module C, PolynomialRing) then
-        error "RHom: intrinsic Ext over quotient coordinate rings is not implemented";
-    M := liftComplex module C;
-    N := liftComplex module D;
-    if not isAffineRing ring M
-    then error "expected sheaves on a variety over a field";
+    (M, N) := modulesForRHom(C, D);
     M = truncateForRHom(M, N, d, infinity);
     truncate(d, Hom(res M, N))
     )

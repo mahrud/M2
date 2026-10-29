@@ -634,6 +634,13 @@ addHook((HH, ZZ, ProjectiveVariety, SumOfTwists), Strategy => Default,
 
 -----------------------------------------------------------------------------
 
+-- Maximum generator degrees of F_k and F_(k-1), given the Betti table B of F.
+-- The maximum is -infinity for a zero term.
+bettiDegrees = (B, k) -> (
+    K := select(keys B, a -> B#a != 0);
+    toSequence apply({k, k-1}, j ->
+        max apply(select(K, (i,d,h) -> i == j), (i,d,h) -> h)))
+
 -- HH^p(F(>=b), Strategy => Ext)
 --
 cohomologyByExtensions = (opts, p, X, F, bound) -> (
@@ -668,11 +675,8 @@ cohomologyByExtensions = (opts, p, X, F, bound) -> (
     bettitable := betti freeResolution(N0, LengthLimit => n - p);
     -- The Betti numbers of the minimal free resolution
     -- ... -> F_1 -> F_0 -> N0 -> 0, correct up to F_{n-p}.
-    nonzerokeys := select(keys bettitable, k -> bettitable#k != 0);
-    relevantpart0 := select(nonzerokeys, (i,d,h) -> (i == n-p));
-    relevantpart1 := select(nonzerokeys, (i,d,h) -> (i == n-p-1));
-    maxdeg0 := max apply(relevantpart0, (i,d,h) -> h); -- The maximum degree of a generator of F_{n-p}.
-    maxdeg1 := max apply(relevantpart1, (i,d,h) -> h); -- The maximum degree of a generator of F_{n-p-1}.
+    -- The maximum degrees of generators of F_{n-p} and F_{n-p-1}.
+    (maxdeg0, maxdeg1) := bettiDegrees(bettitable, n-p);
     maxdeg := max(maxdeg0, maxdeg1); -- The maximum degree of a generator of F_{n-p} or F_{n-p-1}.
     -- It is -infinity if those two free modules are zero.
     -- Then the map Ext^c_S(Bp,N0)_a -> HH^c(X, F(a)) is an isomorphism for all a >= bound, for any homogeneous ideal Bp in S that lives
@@ -963,11 +967,8 @@ degreeBound = (p, D, bound) -> (
     bettitable := betti freeResolution(D', LengthLimit => n - p - min D');
     -- The Betti numbers of the minimal free resolution
     -- ... -> F_(1 + min D') -> F_(min D') -> 0 of D' over S, correct up to F_{n-p}.
-    nonzerokeys := select(keys bettitable, k -> bettitable#k != 0);
-    relevantpart0 := select(nonzerokeys, (i,d,h) -> (i == n-p));
-    relevantpart1 := select(nonzerokeys, (i,d,h) -> (i == n-p-1));
-    maxdeg0 := max apply(relevantpart0, (i,d,h) -> h); -- The maximum degree of a generator of F_{n-p}.
-    maxdeg1 := max apply(relevantpart1, (i,d,h) -> h); -- The maximum degree of a generator of F_{n-p-1}.
+    -- The maximum degrees of generators of F_{n-p} and F_{n-p-1}.
+    (maxdeg0, maxdeg1) := bettiDegrees(bettitable, n-p);
     maxdeg := max(maxdeg0, maxdeg1); -- The maximum degree of a generator of F_{n-p} or F_{n-p-1}.
     -- It is -infinity if those two free modules are zero.
     -- Then the map Ext^c_S(B, D')_a -> HH^c(X, D~(a))

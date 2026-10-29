@@ -1,3 +1,7 @@
+-- Conventions:
+-- - R is the coordinate ring of X = Proj R or Spec R
+-- - S is a polynomial ring (= symmetric algebra)
+--   i.e. coordinate ring of the ambient space PP^n or AA^n.
 
 -----------------------------------------------------------------------------
 -- helpers for sheaf cohomology

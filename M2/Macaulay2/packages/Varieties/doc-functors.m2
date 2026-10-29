@@ -108,7 +108,7 @@ Node
   Key
     (cohomology, ZZ,                    SumOfTwists)
     (cohomology, ZZ, ProjectiveVariety, SumOfTwists)
-    [cohomology, Degree]
+    [cohomology, Strategy]
     TorsionFree
     GlobalSectionLimit
     SaturationMap
@@ -120,13 +120,10 @@ Node
   Inputs
     i:ZZ
     F(>=d):SumOfTwists -- see @TO2 {(symbol SPACE, CoherentSheaf, LowerBound), TT "F(>=d)"}@
-    Degree => Thing
-       for an algorithm based on local duality. Alternatively,
-       Degree => Direct uses a more direct (but often slower) algorithm. When @TT "HH^i(F(>=d))"@ is called by another function,
-       use Degree => NonPrint or Degree => DirectNonPrint to avoid printing information to the screen;
-       instead, a sequence $(b0, b1, M)$ is returned, meaning that $M$ is a graded module that maps to $H^i(X, F(*))$,
-       the map is an isomorphism in degrees at least $b0$, and it is surjective in degrees at least $b1$.
-       (These bounds need not be optimal.)
+    Strategy => Thing
+      use @TT "Default"@ for global sections in degree zero and local duality in higher degrees,
+      @TT "Local"@ for local duality in positive cohomological degrees,
+      or @TT "Ext"@ for the algorithm using extensions from powers of the variables.
   Outputs
     :Module
       over the homogeneous coordinate ring of the variety $X$
@@ -135,8 +132,9 @@ Node
       This command computes a graded module $M$ over the homogeneous coordinate ring of
       the variety $X$ such that the graded component $M_a$ for $a\geq d$
       is isomorphic to the cohomology group @TT "HH^i(F(a))"@. In all degrees,
-      there is a map $M\to H^i(X,F(*))$ of graded modules. The output includes some information about this map;
-      for example, it may report that the map is an isomorphism in all degrees.
+      there is a map $M\to H^i(X,F(*))$ of graded modules. The pair @TT "M.cache.interval"@ records degree lists $(b0,b1)$ such that
+      this map is an isomorphism in degrees at least $b0$ and surjective in degrees at least $b1$.
+      These bounds need not be optimal. Set @TT "debugLevel = 1"@ to print them.
     Text
       To discard the part of the output of degree less than $d$,
       truncate it with @TO2 {"Truncations::truncate(ZZ,Module)", TT "truncate(d, M)"}@.

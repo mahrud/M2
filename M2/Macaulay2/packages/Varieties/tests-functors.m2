@@ -123,6 +123,33 @@ TEST /// -- test euler and Hilbert polynomial on a non-standard graded ring
   assert(toString hilbertPolynomial A == "(1/12)*i^2+(1/2)*i+47/72")
 ///
 
+TEST /// -- cohomology strategies, twists, and cached bounds
+  R = ZZ/101[x,y,z, Degrees => {1,2,3}]/(x^6+y^3+z^2);
+  X = Proj R;
+  F = OO_X^1;
+  assert(rank HH^0 F == 1);
+  scan({Default, Local, Ext}, strategy -> (
+      H = HH^1(F(>=-2), Strategy => strategy);
+      H = HH^1(F(>=-5), Strategy => strategy);
+      assert(H === HH^1(F(>=-5), Strategy => strategy));
+      assert all(-5..3, d -> hilbertFunction(d, H) == hh^1(F, Degree => d));
+      G = F(-2);
+      H = HH^1(G(>=-5), Strategy => strategy);
+      assert all(-5..3, d -> hilbertFunction(d, H) == hh^1(G, Degree => d));
+      ));
+  scan({Default, Ext}, strategy -> (
+      H = HH^0(F(>=-3), Strategy => strategy);
+      assert all(-3..5, d -> hilbertFunction(d, H) == hh^0(F, Degree => d));
+      ));
+  assert(rank HH^0 F == 1);
+  R = ZZ/101[a,b,c]; X = Proj R; F = OO_X^1;
+  assert(HH^1 F(*) == 0);
+  assert(hilbertFunction(2, HH^0 F(*)) == 6);
+  H = HH^2 F(>=0);
+  HH^1 F(>=0);
+  assert(hilbertFunction(-3, HH^2 F(>=-3)) == 1);
+///
+
 end --
 
 

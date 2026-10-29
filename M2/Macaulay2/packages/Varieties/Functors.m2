@@ -563,13 +563,13 @@ cohomology(ZZ, ProjectiveVariety, SumOfTwists) := Module => opts -> (p, X, S) ->
         verboseLog "computing cohomology of the base twist";
         (F0, twist) := F.cache.BaseTwist; -- F = F0(twist)
         H0 := cohomology(p, X, F0(>= bound + twist#0), opts);
-        H  := H(twist);
-        if p == 0 then
+        H  := H0(twist);
+        if p == 0 then (
         F.cache.GlobalSectionLimit  = F0.cache.GlobalSectionLimit;
         F.cache.TorsionFree         = F0.cache.TorsionFree(twist);
         F.cache.SaturationMap       = F0.cache.SaturationMap(twist);
-        F.cache.SaturatedLift       = F0.cache.SaturatedLift(twist);
-        H.cache.Degrees = (b0, b1) := H0.cache.Degrees - (twist, twist);
+        F.cache.SaturatedLift       = F0.cache.SaturatedLift(twist));
+        H.cache.interval = (b0, b1) := apply(H0.cache.interval, b -> b - twist);
         verboseLog("computed cohomology module maps to the cohomology ",
             "isomorphically in degrees >= ", b0, " and surjectively in degrees >= ", b1, ".");
         return H);
@@ -579,14 +579,14 @@ cohomology(ZZ, ProjectiveVariety, SumOfTwists) := Module => opts -> (p, X, S) ->
     -- TODO: HH^2(F(>=-3)) is in principle determined by HH^2(F(>=-10)),
     -- but it would give a simpler module, which might be preferable.
     -- should we recompute cohomology in this case?
-    if F.cache.HH#?p then (
-        H = F.cache.HH#p;
+    if F.cache.HH#?(p, strategy) then (
+        H = F.cache.HH#(p, strategy);
         (b0, b1) = H.cache.interval ?? ({bound}, {bound});
         if {bound} < b0 then (
             verboseLog "previously cached cohomology is insufficient";
-            remove(F.cache.HH, p)));
+            remove(F.cache.HH, (p, strategy))));
     --
-    H = F.cache.HH#p ??= runHooks((HH, ZZ, ProjectiveVariety, SumOfTwists),
+    H = F.cache.HH#(p, strategy) ??= runHooks((HH, ZZ, ProjectiveVariety, SumOfTwists),
         (opts, p, X, F, bound), Strategy => strategy);
     if H === null then if strategy === null
     then error("no applicable strategy found for given sheaf cohomology computation")
@@ -604,25 +604,23 @@ addHook((HH, ZZ, ProjectiveVariety, SumOfTwists), Strategy => Ext,
     -- for p = 0 this is similar to the default strategy, but
     -- for p > 0 there can be big differences in speed.
     -- TODO: add hypotheses
-    (opts, p, X, F, bound) -> cohomologyByExtensions(p, F, bound))
+    (opts, p, X, F, bound) -> cohomologyByExtensions(opts, p, X, F, bound))
 
 addHook((HH, ZZ, ProjectiveVariety, SumOfTwists), Strategy => Local,
     -- strategy HH^p(F(>=b), Strategy => Local) uses local duality.
-    (opts, p, X, F, bound) -> if 0 < p then cohomologyByLocalDuality(p+1, F, bound))
+    (opts, p, X, F, bound) -> if 0 < p then cohomologyByLocalDuality(opts, X, p+1, F, bound))
 
 addHook((HH, ZZ, ProjectiveVariety, SumOfTwists), Strategy => Default,
     -- Note: other strategies must be called directly
     (opts, p, X, F, bound) -> (
-        F.cache.HH#p ??= if p == 0
-        then twistedGlobalSectionsModule(F, bound)
-        else HH^(p+1)(module F,   Degree => bound))
+        if p == 0 then (
+            (b0, b1, H) := twistedGlobalSectionsModule(F, bound);
+            H.cache.interval = ({b0}, {b1});
+            H)
+        else cohomologyByLocalDuality(opts, X, p+1, F, bound))
     )
 
 -----------------------------------------------------------------------------
-
-protect Direct
-protect DirectNonPrint
-protect NonPrint
 
 -- HH^p(F(>=b), Strategy => Ext)
 --

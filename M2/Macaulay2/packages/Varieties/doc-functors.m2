@@ -624,13 +624,6 @@ Node
     i:ZZ
     F:{CoherentSheaf,SheafOfRings}
     G(>=d):SumOfTwists -- see @TO2 {(symbol SPACE, CoherentSheaf, LowerBound), TT "G(>=d)"}@
-    -- MinimalGenerators => Thing -- THIS SHOULD be included, logically.
-      When @TT "Ext^i(F, G(>=d))"@ is called by another function,
-      use MinimalGenerators => NonPrint, to avoid printing information to the screen;
-      instead, a sequence $(b, c, M)$ will be returned,
-      meaning that $M$ is a graded module that maps to $\mathrm{Ext}^i_X(F, G(*))$,
-      the map is an isomorphism in degrees at least $b$, and it is surjective in degrees at least $c$.
-      (These bounds need not be optimal.)
   Outputs
     :Module
   Description
@@ -640,7 +633,8 @@ Node
       Here @TT "F"@ and @TT "G"@ must be coherent sheaves on the same projective variety or scheme $X$.
       $X$ may also be a closed subspace of a weighted projective space, viewed as a stack. When $X=\mathrm{Proj}(R)$,
       the output is a graded $R$-module $M$ with a map $M\to\mathrm{Ext}_X^i(F,G(*))$ that is an isomorphism
-      in degrees at least $d$. The output may also give stronger information about this map.
+      in degrees at least $d$. The pair @TT "M.cache.interval"@ records degree lists bounding where the map is an
+      isomorphism and where it is surjective, respectively.
     Text
       To discard the part of the module $M$ of degree less than $d$,
       truncate the module with @TO2 {"Truncations::truncate(ZZ,Module)", TT "truncate(d, M)"}@.

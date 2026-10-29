@@ -150,6 +150,18 @@ TEST /// -- cohomology strategies, twists, and cached bounds
   assert(hilbertFunction(-3, HH^2 F(>=-3)) == 1);
 ///
 
+TEST /// -- global Ext of twists on a weighted hypersurface
+  R = ZZ/101[x,y,z, Degrees => {1,2,3}]/(x^6+y^3+z^2);
+  X = Proj R;
+  F = OO_X^1;
+  scan(0..1, p -> scan(-2..2, a -> (
+      G = F(a);
+      E = Ext^p(F(-1), G(>=-3));
+      assert all(-3..3, d -> hilbertFunction(d, E) == hh^p(F, Degree => d+a+1));
+      assert(rank Ext^p(F(-1), G) == hh^p(F, Degree => a+1));
+      )));
+///
+
 end --
 
 

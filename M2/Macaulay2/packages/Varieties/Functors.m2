@@ -998,15 +998,12 @@ degreeBound = (p, D, bound) -> (
 protect ExtensionBasis
 protect TruncateDegree
 
-Ext(ZZ, SheafOfRings, SumOfTwists) := Module => opts -> (m, O, S) -> Ext^m(O^1, S)
-
 -- TODO: cache in a way that Ext^m(F,G(a)) can also be retrieved
 Ext(ZZ, SheafOfRings, SheafOfRings)  :=
 Ext(ZZ, SheafOfRings, CoherentSheaf) :=
 Ext(ZZ, CoherentSheaf, SheafOfRings)  :=
 Ext(ZZ, CoherentSheaf, CoherentSheaf) := Module => opts -> (n, F, G) -> (
-    E := (Ext^n(F, G(>=0), opts ++ { MinimalGenerators => NonPrint }))#2;
-    -- With the NonPrint option, Ext returns a sequence (b0,b1,M0), and we just want the module M0.
+    E := Ext^n(F, G(>=0), opts);
     B := basis(degree 1_(ring E), E);
     K := coefficientRing ring E;
     V := K^(numcols B);
@@ -1016,65 +1013,57 @@ Ext(ZZ, CoherentSheaf, CoherentSheaf) := Module => opts -> (n, F, G) -> (
     V)
 
 -- Ext^m(F, G(>=b)), for coherent sheaves F and G over a projective scheme
--- (or weighted projective stack) X = Proj R2 and an integer m,
--- returns a graded R2-module that agrees with Ext^m_X(F, G(*)) in degrees >= b.
--- If we introduce commands for Ext between complexes of sheaves, this function may need to watch
--- for the case where F is a sheaf and G is a complex of sheaves. The option "MinimalGenerators => NonPrint"
--- avoids printing; instead, it returns a sequence (b0, b1, M0) with M0 a module
--- that maps to Ext^m_X(F, G(*)), isomorphically in degrees >= b0 and surjectively in degrees >= b1.
+-- (or weighted projective stack) X = Proj R and an integer m,
+-- returns a graded R-module that agrees with Ext^m_X(F, G(*)) in degrees >= b.
+-- The output caches the degrees of isomorphism and surjectivity in cache.interval.
+Ext(ZZ, SheafOfRings,  SumOfTwists) := Module => opts -> (m, O, S) -> Ext^m(O^1, S, opts)
 Ext(ZZ, CoherentSheaf, SumOfTwists) := Module => opts -> (m, F, S) -> (
-    (G, b) := (S#0, S#1#0); -- Here G should be a coherent sheaf.
+    (G, bound) := (S#0, S#1#0); -- Here G should be a coherent sheaf.
+    assertSameVariety(F, G);
+    checkProjective variety F;
+    -- TODO: turn this into a hook perhaps?
     if F.cache.?BaseTwist or G.cache.?BaseTwist then ( -- Here F or G was defined as a twist of another sheaf,
 	-- say F = F0(c) and G = G0(d). We reduce to the calculation for F0 and G0, to take advantage of caching.
-	F0 := F; c := 0; G0 := G; d := 0;
-	if F.cache.?BaseTwist then (
-	    c = first F.cache.BaseTwist#1;
-	    F0 = F.cache.BaseTwist#0);
-	if G.cache.?BaseTwist then (
-	    d = first G.cache.BaseTwist#1;
-	    G0 = G.cache.BaseTwist#0);
-	(b0,b1,E0) := Ext^m(F0, G0(>= b + d - c), MinimalGenerators => NonPrint);
-	E := E0(d - c);
-	b0 = b0 - (d - c); b1 = b1 - (d - c);
+	(F0, twistF) := if F.cache.?BaseTwist then F.cache.BaseTwist else (F, {0});
+	(G0, twistG) := if G.cache.?BaseTwist then G.cache.BaseTwist else (G, {0});
+	E0 := Ext^m(F0, G0(>= bound + first(twist := twistG - twistF)), opts);
+	E := E0(twist);
+	E.cache.interval = apply(E0.cache.interval, b -> b - twist);
+	-- TODO: double check that this doesn't need to be twisted
 	E.cache.TruncateDegree = E0.cache.TruncateDegree)
-    else (-- Now the sheaves F and G were not defined as twists.
+    else (
+	-- Now the sheaves F and G were not defined as twists.
 	N := target torsionFreeMap G; -- A simplified module that represents G.
-	R2 := assertWeightedZZGraded ring N;
-	degs := flatten degrees R2; -- This is a list of the form {1,9,15,22}, say.
+	R := assertWeightedZZGraded ring N;
+	degs := degrees R;
 	n := #degs;
 	M := target torsionFreeMap F;
 	Mres := freeResolution(M, LengthLimit => m+1);
+	-- TODO: concentration for Hom?
 	HomMN := Hom(Mres, N);
-	e := 0;
-	(b0, b1, e) = degreeBound(m, HomMN, b);
-	-- We need to construct a homogeneous ideal M2 in the graded polynomial ring R1 that is concentrated
+	(b0, b1, e) := degreeBound(m, HomMN, bound);
+	-- We need to construct a homogeneous ideal Bp in the graded polynomial ring S that is concentrated
 	-- in degrees at least e and that contains a power of the irrelevant ideal (x_0,...,x_(n-1)). The following
 	-- seems like the best choice for efficiency. We tensor the Koszul complex that resolves this ideal
-	-- over R1 with R2, so we can work entirely with R2-modules.
-	if e <= 0 then (
-	    -- In this case, we can take M2 = R1, which gives the following.
-	    E = HH^m(HomMN))
+	-- over S with R, so we can work entirely with R-modules.
+	-- In this case, we can take Bp = S, which gives the following.
+	E = if e <= 0 then HH^m(HomMN)
 	else (
 	    -- Here e > 0.
-	    M2gens := apply(n, i -> ((R2_i)^-((-e)//degs#i)));
-	    -- That is, the list M2gens consists of each variable x_i to the power b_i := roundup(e/a_i).
-	    koszulRes := (koszulComplex(M2gens, Concentration => (max(0, n-m-2), n-1)))[n-1];
+	    Bgens := apply(n, i -> ((R_i)^-((-e)//degs#i#0)));
+	    -- That is, the list Bgens consists of each variable x_i to the power b_i := roundup(e/a_i).
+	    koszulRes := (koszulComplex(Bgens, Concentration => (max(0, n-m-2), n-1)))[n-1];
 	    -- Thus koszulRes is in homological degrees 0, -1, ..., -min(n-1, m+1).
-	    Torshift := first sum(M2gens, degree); -- This is sum_i a_i b_i, which is at least ne.
-	    E = (HH^m(koszulRes ** HomMN))(Torshift));
-	-- The map Ext^m_R2(M2 tensor_(R1) R2, Hom(Mres, N)) -> Ext^m_X(F, G(*)) is an isomorphism in graded degrees >= b,
+	    Torshift := first sum(Bgens, degree); -- This is sum_i a_i b_i, which is at least ne.
+	    (HH^m(koszulRes ** HomMN))(Torshift));
+	-- The map Ext^m_R(B tensor_(S) R, Hom(Mres, N)) -> Ext^m_X(F, G(*)) is an isomorphism in graded degrees >= bound,
 	-- and so we will return the first module. We don't truncate or prune it; truncating can be slow,
 	-- and this module will often be simpler (in terms of generators and relations) than a truncation
 	-- of it. The user is told what the output means. Eventually, we could add information
-	-- about surjectivity of the map in some degrees, as in cohomologyDirect.
-	E.cache.TruncateDegree = e);
-    -- Here e is the degree at which M was truncated, which
-    -- may be used later for computing the Yoneda extension.
-    if opts.MinimalGenerators === NonPrint then return (b0, b1, E);
-    if b0 === -infinity then	<< "The following module is correct in all degrees."
-    else if b0 == b1 then << "The following module is correct in degrees >= " << b0 << "."
-    else if b1 === -infinity then << "The following module maps isomorphically to Ext in degrees >= " << b0
-    << " and surjectively in all degrees."
-    else << "The following module maps isomorphically to Ext in degrees >= " << b0
-    << " and surjectively in degrees >= " << b1 << ".";
+	-- about surjectivity of the map in some degrees, as in cohomologyByExtensions.
+	E.cache.TruncateDegree = e;
+        E.cache.interval = ({b0}, {b1}));
+    -- Here e is the degree at which the polynomial ring S was truncated to form B;
+    -- this may be used later for computing the Yoneda extension.
+    --
     E)

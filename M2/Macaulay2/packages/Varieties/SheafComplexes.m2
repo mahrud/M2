@@ -345,6 +345,41 @@ texMath    SumOfTwistsComplex :=  texMath @@ expression
 toString   SumOfTwistsComplex := toString @@ expression
 
 
+-- Let M be the complex of graded S-modules representing C on Proj S,
+-- where S is a positively graded polynomial ring in n variables.
+-- Return the four modules (H, I, E, J) in the local-duality formula
+--   hilb(HH^i(X, M~(*))) = hilb(H) - inv(hilb(I)) + inv(hilb(E)) - inv(hilb(J)),
+-- where inv sends T to T^(-1), and
+--   H = HH^i(M),
+--   I = image(Ext^(n-i)(tau^{>=i}M, w) -> Ext^(n-i)(M, w)),
+--   E = Ext^(n-i-1)(M, w),
+--   J = image(Ext^(n-i-1)(tau^{>=i+1}M, w) -> Ext^(n-i-1)(M, w)).
+-- The canonical truncations tau^{>=j} retain homological degrees <= -j
+-- yield canonical maps M -> tau^{>=j} M
+hypercohomologyModules = (i, C) -> (
+    M := liftComplex module C;
+    S := assertWeightedZZGraded ring M;
+    n := numgens S; -- X has dimension n-1.
+    -- Fix the dualizing module w so that Ext computations with it can be reused.
+    w := S.cache.Dualizing ??= S^{-sum degrees S}; -- n+sigma in Symonds's notation
+    -- f0 and f1 are the maps to truncations at cohomological degrees i and i+1.
+    f0 := inducedMap(canonicalTruncation(M, -infinity, -i), M);
+    f1 := inducedMap(canonicalTruncation(M, -infinity, -i-1), M);
+    -- e, e0, e1 are augmentations of free resolutions of M and its two truncations.
+    e  := resolutionMap M;
+    e0 := resolutionMap target f0;
+    e1 := resolutionMap target f1;
+    -- g0 and g1 lift f0 and f1 to the free resolutions.
+    g0 := liftMapAlongQuasiIsomorphism(f0 * e, e0);
+    g1 := liftMapAlongQuasiIsomorphism(f1 * e, e1);
+    (
+        H := HH^i(M),
+        I := image HH^(n-i)(Hom(g0, w)),
+        E := HH^(n-i-1)(Hom(source e, w)),
+        J := image HH^(n-i-1)(Hom(g1, w))
+        )
+    )
+
 -- This function hh^i(C) computes coherent sheaf cohomology with coefficients in a complex of sheaves
 -- (sometimes called "hypercohomology") on a closed subspace of a projective space,
 -- or more generally in a weighted projective space.
@@ -363,32 +398,8 @@ toString   SumOfTwistsComplex := toString @@ expression
 --
 hh(ZZ, Complex) := ZZ => opts -> (cohodeg, C) -> (
     if opts.Degree != 0 then C = C(opts.Degree);
-    M := liftComplex module C;
-    S := ring M; -- S is a graded polynomial ring, and M is a complex of graded S-modules that represents the complex C of sheaves.
-    if degreeLength S =!= 1 then error "expected degree length 1";
-    degs := degrees S; -- This is a list of the form {{a_0},...,{a_(n-1)}}
-    n := #degs; -- So P = Proj S has dimension n-1.
-    sumOfWeights := sum degs; -- n+sigma in Symonds's notation for P = P^{n-1}(a_0,...,a_(n-1)).
-    S.cache ??= new MutableHashTable;
-    w := S.cache.Dualizing ??= S^{-sumOfWeights};
-    -- We fix the dualizing module w, as a graded S-module.
-    -- Our formula for the Hilbert series of H^i(P, M~(*)) (where i = cohodeg) is:
-    --   hilb(H^i(M)) - phi(hilb(im(Ext^(n-i)(tau^{>=i}M, w) -> Ext^(n-i)(M, w))))
-    --   + phi(hilb(Ext^(n-i-1)(M, w))) - phi(hilb(im(Ext^(n-1-i)(tau^{>=i+1}M, w) -> Ext^(n-i-1)(M, w)))).
-    -- Here phi: Z[T,T^(-1)] -> Z[T,T^(-1)] is the ring homomorphism with phi(T) = T^(-1),
-    -- and M -> tau^(>=j)M is the canonical truncation.
-    mapi := inducedMap(canonicalTruncation(M, -infinity, -cohodeg), M);
-    mapiplus1 := inducedMap(canonicalTruncation(M, -infinity, -cohodeg-1), M);
-    Cresmap := resolutionMap M;
-    tauiCresmap := resolutionMap target mapi;
-    tauiplus1Cresmap := resolutionMap target mapiplus1;
-    mapofresi := liftMapAlongQuasiIsomorphism(mapi*Cresmap, tauiCresmap);
-    mapofresiplus1 := liftMapAlongQuasiIsomorphism(mapiplus1*Cresmap, tauiplus1Cresmap);
-    rightpart := hilbertFunction(0, HH^cohodeg(M));
-    poincimageextmapi := hilbertFunction(0, image HH^(n-cohodeg)(Hom(mapofresi, w)));
-    poincimageextmapiplus1 := hilbertFunction(0, image HH^(n-1-cohodeg)(Hom(mapofresiplus1, w)));
-    poincextiplus1 := hilbertFunction(0, HH^(n-cohodeg-1)(Hom(source Cresmap, w)));
-    rightpart-poincimageextmapi+poincextiplus1-poincimageextmapiplus1)
+    (H, I, E, J) := hypercohomologyModules(cohodeg, C);
+    hilbertFunction(0, H) - hilbertFunction(0, I) + hilbertFunction(0, E) - hilbertFunction(0, J))
 
 
 -- This function hh^i(C,b1,b2) computes the cohomology of a closed subspace of a weighted projective space
@@ -408,36 +419,10 @@ hh(ZZ, Complex, ZZ, ZZ) := RingElement => opts -> (cohodeg, C, b1, b2) -> (
     if opts.Degree != 0 then C = C(opts.Degree);
     if not instance(b1, ZZ) or not instance(b2, ZZ) or b1>b2 then (
 	error "the input should be in the form hh^i(C,b1,b2), with C a complex of sheaves and b1 <= b2 integers");
-    M := liftComplex module C;
-    S := ring M; -- S is a graded polynomial ring, and M is a complex of graded S-modules that represents the complex C of sheaves.
-    if degreeLength S =!= 1 then error "expected degree length 1";
-    A := degreesRing S; -- This is a ring of the form "ZZ[T]" (meaning Z[T,T^(-1)]).
-    T := A_0; -- This is the variable in the ring A.
-    degs := degrees S; -- This is a list of the form {{1},{9},{15},{22}}.
-    n := #degs; -- So P = Proj S has dimension n-1.
-    sumOfWeights := sum degs; -- This is the sum of the weights, that is, n+sigma in Symonds's notation,
-    -- for P = P^{n-1}(a_0,...,a_(n-1)).
-    S.cache ??= new MutableHashTable;
-    ww := S.cache.Dualizing ??= S^{-sumOfWeights};
-    -- We fix the dualizing module ww, as a graded S-module.
-    -- Our formula for the Hilbert series of H^i(P, M~(*)) (where i = cohodeg) is:
-    --   hilb(H^i(M)) - phi(hilb(im(Ext^(n-i)(tau^{>=i}M, ww) -> Ext^(n-i)(M, ww))))
-    --   + phi(hilb(Ext^(n-i-1)(M, ww))) - phi(hilb(im(Ext^(n-1-i)(tau^{>=i+1}M, ww) -> Ext^(n-i-1)(M, ww)))).
-    -- Here phi: Z[T,T^(-1)] -> Z[T,T^(-1)] is the ring homomorphism with phi(T) = T^(-1),
-    -- and M -> tau^(>=j)M is the canonical truncation.
-    output := 0;
-    mapi := inducedMap(canonicalTruncation(M, -infinity, -cohodeg), M);
-    mapiplus1 := inducedMap(canonicalTruncation(M, -infinity, -cohodeg-1), M);
-    Cresmap := resolutionMap M;
-    tauiCresmap := resolutionMap target mapi;
-    tauiplus1Cresmap := resolutionMap target mapiplus1;
-    mapofresi := liftMapAlongQuasiIsomorphism(mapi*Cresmap, tauiCresmap);
-    mapofresiplus1 := liftMapAlongQuasiIsomorphism(mapiplus1*Cresmap, tauiplus1Cresmap);
-    rightpart := hilbertSeries(HH^cohodeg(M), Order => b2+1); -- The Hilbert series in degrees <= b2.
-    poincimageextmapi := hilbertSeries(image HH^(n-cohodeg)(Hom(mapofresi, ww)), Order => -b1+1);
-    poincimageextmapiplus1 := hilbertSeries(image HH^(n-1-cohodeg)(Hom(mapofresiplus1, ww)), Order => -b1+1);
-    poincextiplus1 := hilbertSeries(HH^(n-cohodeg-1)(Hom(source Cresmap, ww)), Order => -b1+1);
-    leftpart := invertvar(-poincimageextmapi+poincextiplus1-poincimageextmapiplus1);
+    (H, I, E, J) := hypercohomologyModules(cohodeg, C);
+    rightpart := hilbertSeries(H, Order => b2+1); -- The Hilbert series in degrees <= b2.
+    leftpart := invertvar(-hilbertSeries(I, Order => -b1+1)
+        + hilbertSeries(E, Order => -b1+1) - hilbertSeries(J, Order => -b1+1));
     -- The output is the sum of the Laurent polynomials rightpart and leftpart in T, restricted to exponents in [b1, b2].
     part(b1, b2, rightpart + leftpart))
 
@@ -468,9 +453,8 @@ hh(ZZ, SumOfTwistsComplex) := Sequence => opts -> (cohodeg, sumoftwists) -> (
     C := sumoftwists#0; -- For an input of the form hh^i(C(>=b)), the number b is ignored.
     if opts.Degree != 0 then C = C(opts.Degree);
     -- Let's not cache whether C was defined as a twist.
-    M := liftComplex module C;
-    S := ring M; -- S is a graded polynomial ring, and M is a complex of graded S-modules that represents the complex C of sheaves.
-    if degreeLength S =!= 1 then error "expected degree length 1";
+    (H, I, E, J) := hypercohomologyModules(cohodeg, C);
+    S := ring H;
     hft := heft S;
     A := degreesRing S; -- This is a ring of the form "ZZ[T]" (meaning Z[T,T^(-1)]).
     T := A_0; -- This is the variable in the ring A.
@@ -478,31 +462,9 @@ hh(ZZ, SumOfTwistsComplex) := Sequence => opts -> (cohodeg, sumoftwists) -> (
     B := newRing(A,Variables=>{U},MonomialOrder=>{MonomialSize=>32,Weights=>{-1},GroupLex=>1,Position=>Up},Inverses=>true);
     U = B_0;
     -- Thus B is a ring of the form "ZZ[U]" (meaning Z[U,U^(-1)]). We think of U as meaning T^(-1).
-    degs := degrees S; -- This is a list of the form {{1},{9},{15},{22}}.
-    n := #degs; -- So P = Proj S has dimension n-1.
-    sumOfWeights := sum degs; -- This is the sum of the weights, that is, n+sigma in Symonds's notation,
-    -- for P = P^{n-1}(a_0,...,a_(n-1)).
-    S.cache ??= new MutableHashTable;
-    ww := S.cache.Dualizing ??= S^{-sumOfWeights};
-    -- We fix the dualizing module ww, as a graded S-module.
-    -- Our formula for the Hilbert series of H^i(P, M~(*)) (where i = cohodeg) is:
-    --   hilb(H^i(M)) - phi(hilb(im(Ext^(n-i)(tau^{>=i}M, ww) -> Ext^(n-i)(M, ww))))
-    --   + phi(hilb(Ext^(n-i-1)(M, ww))) - phi(hilb(im(Ext^(n-1-i)(tau^{>=i+1}M, ww) -> Ext^(n-i-1)(M, ww)))).
-    -- Here phi: Z[T,T^(-1)] -> Z[T,T^(-1)] is the ring homomorphism with phi(T) = T^(-1),
-    -- and M -> tau^(>=j)M is the canonical truncation.
-    mapi := inducedMap(canonicalTruncation(M, -infinity, -cohodeg), M);
-    mapiplus1 := inducedMap(canonicalTruncation(M, -infinity, -cohodeg-1), M);
-    Cresmap := resolutionMap M;
-    tauiCresmap := resolutionMap target mapi;
-    tauiplus1Cresmap := resolutionMap target mapiplus1;
-    mapofresi := liftMapAlongQuasiIsomorphism(mapi*Cresmap, tauiCresmap);
-    mapofresiplus1 := liftMapAlongQuasiIsomorphism(mapiplus1*Cresmap, tauiplus1Cresmap);
-    rightpart := hilbertSeries(HH^cohodeg(M), Reduce => true);
+    rightpart := hilbertSeries(H, Reduce => true);
     denom := denominator hilbertSeries S;
-    poincimageextmapi := poincare image HH^(n-cohodeg)(Hom(mapofresi, ww));
-    poincimageextmapiplus1 := poincare image HH^(n-1-cohodeg)(Hom(mapofresiplus1, ww));
-    poincextiplus1 := poincare HH^(n-cohodeg-1)(Hom(source Cresmap, ww));
-    leftpart := substitute(reduceHilbert Divide{-poincimageextmapi+poincextiplus1-poincimageextmapiplus1, denom}, T => U);
+    leftpart := substitute(reduceHilbert Divide{-poincare I + poincare E - poincare J, denom}, T => U);
     -- The output is the sum of rightpart as a Laurent series in T and leftpart as a Laurent series in U, meaning T^(-1).
     -- We look for a neat way to describe this output, since it is a series in T that may be infinite to the left and the right.
     bottomdeg := 0;

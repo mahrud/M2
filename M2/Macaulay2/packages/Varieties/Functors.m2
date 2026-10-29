@@ -956,39 +956,44 @@ sheafExt(ZZ, CoherentSheaf, CoherentSheaf) := CoherentSheaf => options Ext.argum
 -- See documentation of Ext^ZZ(CoherentSheaf,CoherentSheaf) for examples.
 -----------------------------------------------------------------------------
 
--- Given an integer m, a complex D of graded modules over a singly graded ring R2 (a quotient
--- of a polynomial ring R1) and an integer b, return an integer e (or -infinity)
--- such that: if B is any ideal in the polynomial ring R1 such that B contains R1 in sufficiently high degrees
--- and B is in graded degree >= e, then the map
---   Ext^m_R1(B, D)_{>=b} -> H^m(X, D~(>=b))
--- is an isomorphism. Here X = Proj R2. The function returns a sequence (b0, b1, e),
--- meaning that the output of Ext^m(F, D~(>=b)) (using the number e) will be a module that maps isomorphically
--- to Ext^m_X(F, D~(*)) in degrees >= b0 and surjectively in degrees >= b1.
-degreeBound = (m, D, b) -> (
-    D' := liftComplex D; -- This is a complex over a polynomial ring R1.
-    R1 := ring D; -- This should be a singly graded algebra.
-    degs := flatten degrees R1; -- This is a list of the form {1,9,15,22}, say.
-    n := #degs; -- So P = Proj R1 has dimension n-1.
-    sumOfWeights := sum degs;
-    -- Thus sumOfWeights = sum_i |x_i|, where R1 = k[x_0,...,x_(n-1)].
-    bettitable := betti freeResolution(D', LengthLimit => n - m - min D');
-    -- The Betti numbers of the minimal free resolution ... -> F_(1 + min D') -> F_(min D') -> 0 of D'
-    -- over R1, correct out to F_{n-m}.
+-- Given an integer p, a complex D = Hom(res M, N), where M and N are torsion-free
+-- graded modules over a graded ring R = S/I representing sheaves on X = Proj R,
+-- and a bound b, return an integer e (or -infinity) such that:
+--   if B is any ideal in the polynomial ring S such that B contains S in
+--   sufficiently high degrees and B is in graded degree >= e, then the map
+--    Ext^p_S(B, D)_(>=b) -> HH^p(X, D~(>=b)) is an isomorphism.
+--
+-- The function returns a sequence (b0, b1, e), meaning that the output
+-- of HH^p(X, D^~(>=b)) (using the number e) will be a module that maps isomorphically
+-- to HH^p(X, D^~(*)) in degrees >= b0 and surjectively in degrees >= b1.
+degreeBound = (p, D, bound) -> (
+    D' := liftComplex D; -- pushforward of the complex to the polynomial ring S
+    S := assertWeightedZZGraded ring D';
+    n := numgens S; -- 1 + dim Proj S
+    w := first sum degrees S;
+    -- TODO: can we use the poincare polynomial of the terms somehow?
+    bettitable := betti freeResolution(D', LengthLimit => n - p - min D');
+    -- The Betti numbers of the minimal free resolution
+    -- ... -> F_(1 + min D') -> F_(min D') -> 0 of D' over S, correct up to F_{n-p}.
     nonzerokeys := select(keys bettitable, k -> bettitable#k != 0);
-    relevantpart0 := select(nonzerokeys, (i,d,h) -> (i == n-m));
-    relevantpart1 := select(nonzerokeys, (i,d,h) -> (i == n-m-1));
-    maxdeg0 := max apply(relevantpart0, (i,d,h) -> h); -- The maximum degree of a generator of F_{n-m}.
-    maxdeg1 := max apply(relevantpart1, (i,d,h) -> h); -- The maximum degree of a generator of F_{n-m-1}.
-    maxdeg := max(maxdeg0, maxdeg1); -- The maximum degree of a generator of F_{n-m} or F_{n-m-1}.
-    -- It is -infinity if those two free modules are zero. Then the map Ext^c_R1(B, D')_a -> H^c(X, D~(a))
-    -- is an isomorphism for all a >= b, for any homogeneous ideal B in R1 that lives
-    -- in degrees > maxdeg - sumOfWeights - b and that contains a power of the irrelevant ideal.
-    -- So we define e = maxdeg + 1 - sumOfWeights - b.
-    -- Also, for this choice of e and hence M2, the map from Ext^c to H^c is surjective
-    -- in degrees >= b - (maxdeg - maxdeg1). That adds information if maxdeg1 < maxdeg0.
-    e := maxdeg + 1 - sumOfWeights - b;
-    if e === -infinity then b1 := -infinity else b1 = b - (maxdeg - maxdeg1) + min(e,0);
-    (b + min(e,0), b1, maxdeg + 1 - sumOfWeights - b))
+    relevantpart0 := select(nonzerokeys, (i,d,h) -> (i == n-p));
+    relevantpart1 := select(nonzerokeys, (i,d,h) -> (i == n-p-1));
+    maxdeg0 := max apply(relevantpart0, (i,d,h) -> h); -- The maximum degree of a generator of F_{n-p}.
+    maxdeg1 := max apply(relevantpart1, (i,d,h) -> h); -- The maximum degree of a generator of F_{n-p-1}.
+    maxdeg := max(maxdeg0, maxdeg1); -- The maximum degree of a generator of F_{n-p} or F_{n-p-1}.
+    -- It is -infinity if those two free modules are zero.
+    -- Then the map Ext^c_S(B, D')_a -> HH^c(X, D~(a))
+    -- is an isomorphism for all a >= bound, for any homogeneous ideal B in S that lives
+    -- in degrees > maxdeg - w - bound and that contains a power of the irrelevant ideal.
+    -- So we define e = maxdeg + 1 - w - bound.
+    -- Also, for this choice of e and hence Bp, the map from Ext^c to HH^c is surjective
+    -- in degrees >= bound - (maxdeg - maxdeg1). That adds information if maxdeg1 < maxdeg0.
+    --
+    e := maxdeg + 1 - w - bound;
+    b0 := bound + min(e, 0);
+    b1 := if maxdeg1 === -infinity then -infinity
+        else b0 - (maxdeg - maxdeg1);
+    (b0, b1, e))
 
 protect ExtensionBasis
 protect TruncateDegree

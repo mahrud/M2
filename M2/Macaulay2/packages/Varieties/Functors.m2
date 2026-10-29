@@ -771,35 +771,12 @@ cohomology(ZZ,     AffineVariety, CoherentSheaf) := Module => opts -> (p, X, F) 
     checkVariety(X, F);
     if p == 0 then module F else (ring X)^0)
 cohomology(ZZ, ProjectiveVariety, CoherentSheaf) := Module => opts -> (p, X, F) -> (
-    -*
     checkVariety(X, F);
     F.cache.HH   ??= new MutableHashTable;
-    if F.cache.HH#?p then return F.cache.HH#p;
-    -- TODO: only need basis(0, G) in the end, is this too much computation?
-    G := if p == 0 then twistedGlobalSectionsModule(F, 0) -- HH^0 F(>=0)
-    else (
-	-- pushforward F to PP^n
-	M := liftModule module F;
-	S := ring M;
-	-- TODO: both n and w need to be adjusted for the multigraded case
-	n := dim S-1;
-	w := S^{-n-1};
-	-- using Serre duality for coherent sheaves on schemes with mild
-	-- singularities, Cohen–Macaulay schemes, not just smooth schemes.
-	-- TODO: check that X is proper (or at least finite type)
-	Ext^(n-p)(M, w));
-    k := coefficientRing ring X;
-    F.cache.HH#p = k^(rank source basis(0, G)))
-    *-
-    checkVariety(X, F);
-    F.cache.HH   ??= new MutableHashTable;
-    if F.cache.HH#?p then return F.cache.HH#p;
-    k := coefficientRing ring variety F;
-    F.cache.HH#p = k^(hh^p(F)))
-
--- HH^p(OO_X)
-cohomology(ZZ,          SheafOfRings) := Module => opts -> (p,    O) -> cohomology(p, O^1, opts)
-cohomology(ZZ, Variety, SheafOfRings) := Module => opts -> (p, X, O) -> cohomology(p, X, O^1, opts)
+    F.cache.HH#p ??= (
+        k := coefficientRing ring variety F;
+        k^(hh^p(F)))
+    )
 
 -- HH^p(F(>=b), Strategy => Local)
 --

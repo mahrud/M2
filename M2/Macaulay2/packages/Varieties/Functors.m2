@@ -66,31 +66,27 @@ protect SaturatedLift
 protect TorsionFreeLift
 protect TorsionFreeMap
 
+torsionFreeModule = F -> (
+    M := module F;
+    N := killLocalH0 M;
+    P := minimalPresentation N;
+    F.cache.TorsionFreeMap = inverse P.cache.pruningMap * inducedMap(N, M);
+    F.cache.TorsionFreeLift = minimalPresentation liftModule P;
+    P)
+
 -- Given a sheaf F associated to a graded module M over a positively graded algebra R,
 -- return the map from M to a possibly simpler R-module N that represents the same sheaf F.
 -- We always simplify at least to M/M_tors, and if an even "better" module has been cached, we return that.
 -- The module N can be obtained by "target torsionFreeMap F".
 torsionFreeMap = F -> (
-    M := module F;
-    R := ring M;
     if F.cache.?SaturationMap  then F.cache.SaturationMap  else
     if F.cache.?TorsionFreeMap then F.cache.TorsionFreeMap else (
-	N0 := killLocalH0 M;
-	N := minimalPresentation N0;
-	F.cache.TorsionFreeLift = minimalPresentation liftModule N;
-	F.cache.TorsionFreeMap = inverse N.cache.pruningMap * inducedMap(N0, M)
-	)
-    )
+        torsionFreeModule F; F.cache.TorsionFreeMap))
 
 torsionFreeLift = F -> (
-    M := module F;
     if F.cache.?SaturatedLift   then F.cache.SaturatedLift   else
     if F.cache.?TorsionFreeLift then F.cache.TorsionFreeLift else (
-	N0 := killLocalH0 M;
-	N := minimalPresentation N0;
-	F.cache.TorsionFreeMap = inverse N.cache.pruningMap * inducedMap(N0, M);
-	F.cache.TorsionFreeLift = minimalPresentation liftModule N)
-    )
+        torsionFreeModule F; F.cache.TorsionFreeLift))
 
 -- This function "twistedGlobalSectionsModule" returns a sequence (b0, b1, M0) as output,
 -- meaning that M0 is a module that maps to HH^0(X, F(*)),

@@ -699,7 +699,7 @@ Ext(ZZ, CoherentSheaf, Complex) := Complex => opts -> (m, C, D) -> (
 	M = truncate(r, M, MinimalGenerators => false));
     (loD, hiD) := concentration D;
     if loD === hiD
-    then complex(part(z, Ext^m(M, D_loD, opts)), Base => loD)
+    then complex(part(z, Ext^m(M, module D_loD, opts)), Base => loD)
     else complex applyValues(D.dd.map, f -> part(z, Ext^m(M, matrix f, opts))))
 
 -- The following would be faster than the current function. It is omitted for now, because

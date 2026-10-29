@@ -204,7 +204,6 @@ isIsomorphic(CoherentSheaf, CoherentSheaf) := Boolean => o -> (F, G) -> (
 -- TODO: perhaps better would be to construct random
 -- maps F --> G and check their kernel and cokernel.
 isIsomorphic(CoherentSheaf, CoherentSheaf) := Boolean => o -> (F, G) -> F === G or (
-    if F === G then return true;
     if G.cache.?Isomorphisms
     and G.cache.Isomorphisms#?F then return true;
     -- Note: sometimes calling isIsomorphic(prune F, prune G) is faster,

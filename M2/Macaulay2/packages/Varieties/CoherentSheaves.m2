@@ -692,31 +692,26 @@ reflexiveDifferentials(ZZ, Variety) := opts -> (i, X) -> (
     sheaf(X, prune' module dual dual exteriorPower(i, cotangentSheaf(X, opts), Strategy => opts.Strategy)))
 
 dualizingSheaf = method(TypicalValue => CoherentSheaf, Options => options cotangentSheaf)
-
--- For a scheme X of finite type over a field k, the dualizing complex omega_X^{\bullet} = f^!(O_(Spec k))
--- is concentrated in cohomological degrees at least -n, where n = dim X. We compute here H^(-n)(omega_X^{\bullet}),
--- known as the dualizing sheaf of X. Its support is the union of the n-dimensional irreducible components
--- of X. The output is also reasonable for X a closed subspace of a weighted projective space,
--- viewed as a stack.
 dualizingSheaf ProjectiveVariety := opts -> X -> (
-    prune' := if opts.MinimalGenerators then minimalPresentation else identity;
-    A := ring X;
-    if degreeLength A =!= 1 then error "expected degree length 1";
-    S := ring presentation A; -- This is a graded polynomial ring.
-    degs := degrees S; -- This is a list of the form {{1},{9},{15},{22}}, say.
-    N := -1 + #degs; -- So P = Proj S has dimension N.
-    sumOfWeights := first sum degs; -- This is sum_i |x_i|, where S = k[x_0,...,x_(n-1)].
-    S.cache ??= new MutableHashTable;
-    w := S.cache.Dualizing ??= S^{-sumOfWeights};
+    -- For an n-dim scheme X of finite type over a field k, the dualizing complex
+    -- omega_X^{\bullet} = f^!(O_(Spec k)) is concentrated in cohomological degrees at >= -n.
+    -- We compute here H^(-n)(omega_X^{\bullet}), known as the dualizing sheaf of X.
+    -- Its support is the union of the n-dimensional irreducible components of X.
+    -- The output is also reasonable for X a closed subspace of a weighted projective stack.
+    R := assertWeightedZZGraded ring X;
+    S := ring presentation R;
+    n := numgens S; -- 1 + dim Proj S
+    w := S.cache.Dualizing ??= S^{- sum degrees S};
     -- We fix the dualizing module w, as a graded S-module.
-    sheaf_X prune'(Ext^(N-dim X)(cokernel presentation A,w) ** A))
+    prune' := if opts.MinimalGenerators then minimalPresentation else identity;
+    sheaf(X, prune'(Ext^(n - dim X - 1)(cokernel presentation R, w) ** R)))
 
 dualizingSheaf AffineVariety := opts -> X -> (
+    R := ring X;
+    S := ring presentation R; -- This is a polynomial ring.
+    n := numgens S; -- dim Spec S
     prune' := if opts.MinimalGenerators then minimalPresentation else identity;
-    A := ring X;
-    S := ring presentation A; -- This is a polynomial ring.
-    N := numgens S; -- So Spec S is affine N-space.
-    sheaf_X prune'(Ext^(N-dim X)(cokernel presentation A,S) ** A))
+    sheaf(X, prune'(Ext^(n - dim X)(cokernel presentation R, S) ** R)))
 
 -----------------------------------------------------------------------------
 -- isLocallyFree

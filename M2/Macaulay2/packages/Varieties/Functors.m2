@@ -247,12 +247,21 @@ hh(Sequence, ProjectiveVariety) := ZZ => opts -> (pq, X) -> (
     if X.cache.hh#?(p,q) then X.cache.hh#(p,q) else X.cache.hh#(p,q) = (
 	hh^q reflexiveDifferentials(p, X)))
 
+-- Return M and E = Ext^(n-1-i)(M, w), whose graded dual is HH_m^(i+1)(M).
+-- Here M represents F over the ambient positively graded polynomial ring S.
+-- Since M has no m-torsion, HH^0(X, F(*)) has the additional contribution M.
+cohomologyModules = (i, F) -> (
+    M := torsionFreeLift F;
+    S := assertWeightedZZGraded ring M;
+    n := numgens S; -- 1 + dim Proj S
+    -- Fix the dualizing module w so that Ext calculations with it can be reused.
+    w := S.cache.Dualizing ??= S^{-sum degrees S};
+    (M, Ext^(n-1-i)(M, w)))
+
 -- This function hh^i(F) computes coherent sheaf cohomology for a coherent sheaf
--- on a closed subspace of a weighted projective space. If you want to compute
--- cohomology with many twists, the functions hh^i(F,b1,b2) or hh^i(F(*))
+-- on a closed subspace in a projective space, or more generally in a weighted projective space.
+-- If you want to compute cohomology with many twists, the functions hh^i(F,b1,b2) or hh^i(F(*))
 -- should be faster than running this program repeatedly.
--- The base ring should be a field. Note that it is usually faster
--- to work over Z/p for a prime number p <= 32767, say ZZ/31991, rather than over Q.
 --
 -- This program computes only the dimension of the cohomology, not the cohomology as a vector space.
 -- The algorithm uses local duality, as the function HH^i(F(>=a)) does when i>0.
@@ -260,13 +269,14 @@ hh(Sequence, ProjectiveVariety) := ZZ => opts -> (pq, X) -> (
 --
 -- The distinction between a WPS as a stack X and its associated coarse moduli space, f: X -> V, does not matter
 -- for computing cohomology. Indeed, a finitely generated graded module M determines a coherent sheaf M~
--- on X, and it is a fact that H^i(X, M~) = H^i(V, f_*(M~)) for every i. Twists are interpreted by tensoring with
--- the line bundles O(c) on the stack, which ensures that H^i(X,M~(c)) = H^i(X,M(c)~).
+-- on X, and it is a fact that HH^i(X, M~) = HH^i(V, f_*(M~)) for every i. Twists are interpreted by tensoring with
+-- the line bundles O(c) on the stack, which ensures that HH^i(X,M~(c)) = HH^i(X,M(c)~).
 --
 -- We allow the option hh^i(F, Degree => a) to mean hh^i(F(a)). We expect people to use the latter notation,
 -- but (in effect) we translate it into the first notation for better caching. (We only need to store information
 -- about one sheaf, not its twists.)
 --
+hh(ZZ, SheafOfRings)  := ZZ => opts -> (cohodeg, O) -> hh^cohodeg(O^1, opts)
 hh(ZZ, CoherentSheaf) := ZZ => opts -> (cohodeg, F) -> (
     if not isProjective variety F then ( -- We give a correct answer in the affine case, although that's not our main focus.
 	return if cohodeg != 0 then 0
@@ -274,27 +284,12 @@ hh(ZZ, CoherentSheaf) := ZZ => opts -> (cohodeg, F) -> (
 	else numcols basis module F);
     if F.cache.?BaseTwist then return hh^cohodeg(F.cache.BaseTwist#0, Degree => opts.Degree + first F.cache.BaseTwist#1);
     -- Thus we reduce to the case where the sheaf F was not defined as a twist.
-    R := ring module F;
-    M := torsionFreeLift F;
-    S := assertWeightedZZGraded ring M; -- S is a graded polynomial ring, and M is a simplified S-module that represents the sheaf F.
-    -- In particular, we have arranged that M has no m-torsion (where m is the maximal ideal R1_(>0)).
-    A := degreesRing S; -- This is a ring of the form "ZZ[T]" (meaning Z[T,T^(-1)]).
-    T := A_0; -- This is the variable in the ring A.
-    degs := degrees S; -- This is a list of the form {{1},{9},{15},{22}}.
-    n := #degs; -- So P = Proj S has dimension n-1.
-    sumOfWeights := first sum degs; -- This is the sum of the weights, that is, n+sigma in Symonds's notation,
-    -- for P = P^{n-1}(a_0,...,a_(n-1)).
-    S.cache ??= new MutableHashTable;
-    ww := S.cache.Dualizing ??= S^{-sumOfWeights};
-    -- We fix the dualizing module ww, as a graded S-module. As a result, Macaulay2 automatically remembers Ext^j(M, ww)
-    -- (for a number j) in case another function has computed that module earlier.
-    output := hilbertFunction(-opts.Degree, Ext^(n-1-cohodeg)(M, ww));
-    -- The module M has no irrelevant torsion, so its zeroth local cohomology vanishes.
+    (M, E) := cohomologyModules(cohodeg, F);
+    output := hilbertFunction(-(opts.Degree), E);
+    -- We have arranged that HH^0_m(M) = M_tors is zero, so we don't need to subtract its graded dual Ext^n(M, w).
     if cohodeg == 0 then output = output + hilbertFunction(opts.Degree, M);
-    output)
-
-
-hh(ZZ, SheafOfRings) := ZZ => opts -> (cohodeg, O) -> hh^cohodeg(O^1, opts)
+    output
+    )
 
 
 -- Replace T by T^{-1} for an element of ZZ[T] (meaning Z[T,T^(-1)]). This replaces
@@ -313,8 +308,6 @@ invertvar = (f) -> (
 -- on a closed subspace of a weighted projective space, with all twists in an interval [b1,b2].
 -- This should be faster than running hh^i(F(b)) separately for many twists b.
 -- In some cases, you might prefer hh^i(F(*)), which computes the cohomology in all twists.
--- The base ring should be a field. Note that it is usually faster
--- to work over Z/p for a prime number p <= 32767, say ZZ/31991, rather than over Q.
 --
 -- This program computes only the Hilbert series of the cohomology, not the cohomology as a module.
 -- The algorithm uses local duality, as in the function HH^i(F(>=b)) that computes the module.
@@ -322,13 +315,14 @@ invertvar = (f) -> (
 --
 -- The distinction between a WPS as a stack X and its associated coarse moduli space, f: X -> V, does not matter
 -- for computing cohomology. Indeed, a finitely generated graded module M determines a coherent sheaf M~
--- on X, and it is a fact that H^i(X, M~) = H^i(V, f_*(M~)) for every i. Twists are interpreted by tensoring with
--- the line bundles O(c) on the stack, which ensures that H^i(X,M~(c)) = H^i(X,M(c)~).
+-- on X, and it is a fact that HH^i(X, M~) = HH^i(V, f_*(M~)) for every i. Twists are interpreted by tensoring with
+-- the line bundles O(c) on the stack, which ensures that HH^i(X,M~(c)) = HH^i(X,M(c)~).
 --
 -- We allow the option hh^i(F, b1, b2, Degree => a) to mean hh^i(F(a), b1, b2). We expect people to use the latter notation,
 -- but (in effect) we translate it into the first notation for better caching. (We only need to store information
 -- about one sheaf, not its twists.)
 --
+hh(ZZ, SheafOfRings,  ZZ, ZZ) := RingElement => opts -> (cohodeg, O, b1, b2) -> hh^cohodeg(O^1, b1, b2, opts)
 hh(ZZ, CoherentSheaf, ZZ, ZZ) := RingElement => opts -> (cohodeg, F, b1, b2) -> (
     checkProjective variety F;
     if F.cache.?BaseTwist then return hh^cohodeg(F.cache.BaseTwist#0, b1, b2, Degree => opts.Degree + first F.cache.BaseTwist#1);
@@ -337,28 +331,19 @@ hh(ZZ, CoherentSheaf, ZZ, ZZ) := RingElement => opts -> (cohodeg, F, b1, b2) -> 
     if instance(F, SheafOfRings) then F = F^1; -- That makes F a CoherentSheaf.
     if not instance(F, CoherentSheaf) or not instance(b1, ZZ) or not instance(b2, ZZ) or b1>b2 then (
 	error "the input should be in the form hh^i(F,b1,b2), with F a coherent sheaf and b1 <= b2 integers");
-    R := ring module F;
-    M := torsionFreeLift F;
-    S := assertWeightedZZGraded ring M; -- S is a graded polynomial ring, and M is a simplified S-module that represents the sheaf F.
-    -- In particular, we have arranged that M has no m-torsion (where m is the maximal ideal R1_(>0)).
-    A := degreesRing S; -- This is a ring of the form "ZZ[T]" (meaning Z[T,T^(-1)]).
+    (M, E) := cohomologyModules(cohodeg, F);
+    A := degreesRing ring M; -- This is a ring of the form "ZZ[T]" (meaning Z[T,T^(-1)]).
     T := A_0; -- This is the variable in the ring A.
-    degs := degrees S; -- This is a list of the form {{1},{9},{15},{22}}.
-    n := #degs; -- So P = Proj S has dimension n-1.
-    sumOfWeights := first sum degs; -- This is the sum of the weights, that is, n+sigma in Symonds's notation,
-    -- for P = P^{n-1}(a_0,...,a_(n-1)).
-    S.cache ??= new MutableHashTable;
-    ww := S.cache.Dualizing ??= S^{-sumOfWeights};
-    -- We fix the dualizing module ww, as a graded S-module. As a result, Macaulay2 automatically remembers Ext^j(M, ww)
-    -- (for a number j) in case another function has computed that module earlier.
-    extmodule1 := Ext^(n-1-cohodeg)(M, ww);
-    poincare extmodule1; -- Cache the Poincare polynomial used by hilbertSeries.
-    output := invertvar hilbertSeries(extmodule1, Order => -b1+1);
+    output := 0;
+    poincare E; -- This caches the Poincare polynomial of E = Ext^(n-1-cohodeg)(M, w),
+    -- automatically used by hilbertSeries in what follows.
+    output = hilbertSeries(E, Order => -b1+1);
+    output = invertvar(output); -- This is the local cohomology contribution in degrees at least b1.
+    -- We have arranged that HH^0_m(M) = M_tors is zero, so we don't need to subtract off Ext^n(M, w),
+    -- the graded dual to HH^0_m(M).
     if cohodeg == 0 then output = output + hilbertSeries(M, Order => b2+1);
-    part(b1, b2, output) * T^-opts.Degree)
-
-
-hh(ZZ, SheafOfRings, ZZ, ZZ) := RingElement => opts -> (cohodeg, O, b1, b2) -> hh^cohodeg(O^1, b1, b2, opts)
+    output = part(b1, b2, output); -- We remove terms of degree below b1 or above b2.
+    output * T^-(opts.Degree))
 
 -- Compute f1+f2, for f1 a "Divide" (a kind of rational function in a variable T)
 -- and f2 a Laurent polynomial in T (as an element of "ZZ[T]" = Z[T,T^(-1)]. The output is again a Divide.
@@ -405,7 +390,7 @@ topDegree = (positiveseries, negativeseries) -> (
 -- This function (usually called as hh^i(F(*)))
 -- computes coherent sheaf cohomology on a closed subspace of a weighted projective space with all twists.
 -- For the input hh^i(F(>=b)), the number b is ignored, as the output explains. The base ring should be a field.
--- The output is a sequence listing the infimum of weights c such that H^i(X,F(c)) is not zero (possibly -infinity or,
+-- The output is a sequence listing the infimum of weights c such that HH^i(X,F(c)) is not zero (possibly -infinity or,
 -- if the cohomology is zero in all weights, infinity), the supremum of such weights,
 -- a rational function in T, and a rational function in U = T^{-1}, such that the sum of these two functions
 -- as Laurent series is sum_c h^i(X, F(c)) T^c (the sum over all integers c). (The two functions do not overlap,
@@ -414,63 +399,49 @@ topDegree = (positiveseries, negativeseries) -> (
 -- This program computes only the Hilbert series of the cohomology, not the cohomology as a module.
 -- The algorithm, using local duality, is the same as that used for hh^i(F) and hh^i(F,b1,b2),
 -- and slightly different from that used for the module HH^i(F(>=b)). It should be faster, in most cases.
--- The base ring should be a field. Note that it is usually faster
--- to work over Z/p for a prime number p <= 32767, say ZZ/31991, rather than over Q.
 --
 -- The distinction between a WPS as a stack X and its associated coarse moduli space, f: X -> V, does not matter
 -- for computing cohomology. Indeed, a finitely generated graded module M determines a coherent sheaf M~
--- on X, and it is a fact that H^i(X, M~) = H^i(V, f_*(M~)) for every i. Twists are interpreted by tensoring with
--- the line bundles O(c) on the stack, which ensures that H^i(X,M~(c)) = H^i(X,M(c)~).
+-- on X, and it is a fact that HH^i(X, M~) = HH^i(V, f_*(M~)) for every i. Twists are interpreted by tensoring with
+-- the line bundles O(c) on the stack, which ensures that HH^i(X,M~(c)) = HH^i(X,M(c)~).
 --
 -- We allow the option hh^i(F, Degree => a) to mean hh^i(F(a)). We expect people to use the latter notation,
 -- but (in effect) we translate it into the first notation for better caching. (We only need to store information
 -- about one sheaf, not its twists.)
 --
 hh(ZZ, SumOfTwists) := Sequence => opts -> (cohodeg, sumoftwists) -> (
-    -- Compute H^{cohodeg}(X,F(a)) for all integers a, as a sum of two Laurent series,
+    -- Compute HH^{cohodeg}(X,F(a)) for all integers a, as a sum of two Laurent series,
     -- where F is a CoherentSheaf (or a SheafOfRings) on a closed subspace of a weighted projective space.
     F := sumoftwists#0; -- For an input of the form hh^i(F(>=b)), the number b is ignored. Note that,
     -- if F is input as a SheafOfRings, SumOfTwists automatically turns it into a CoherentSheaf; so that's what this function receives.
     if F.cache.?BaseTwist then return hh^cohodeg((F.cache.BaseTwist#0)(*), Degree => opts.Degree + first F.cache.BaseTwist#1);
     -- Thus we reduce to the case where the sheaf F was not defined as a twist.
-    R := ring module F;
-    M := torsionFreeLift F;
-    S := assertWeightedZZGraded ring M; -- S is a graded polynomial ring, and M is a simplified S-module that represents the sheaf F.
-    -- In particular, we have arranged that M has no m-torsion (where m is the maximal ideal R1_(>0)).
-    A := degreesRing S; -- This is a ring of the form "ZZ[T]" (meaning Z[T,T^(-1)]).
+    (M, E) := cohomologyModules(cohodeg, F);
+    A := degreesRing ring M; -- This is a ring of the form "ZZ[T]" (meaning Z[T,T^(-1)]).
     T := A_0; -- This is the variable in the ring A.
-    U := getSymbol "U";
+    U := getSymbol "U"; -- FIXME
     B := newRing(A,Variables=>{U},MonomialOrder=>{MonomialSize=>32,Weights=>{-1},GroupLex=>1,Position=>Up},Inverses=>true);
     U = B_0;
     -- Thus B is a ring of the form "ZZ[U]" (meaning Z[U,U^(-1)]). We think of U as meaning T^(-1).
-    degs := degrees S; -- This is a list of the form {{1},{9},{15},{22}}.
-    n := #degs; -- So P = Proj S has dimension n-1.
-    sumOfWeights := first sum degs; -- This is the sum of the weights, that is, n+sigma in Symonds's notation,
-    -- for P = P^{n-1}(a_0,...,a_(n-1)).
-    S.cache ??= new MutableHashTable;
-    w := S.cache.Dualizing ??= S^{-sumOfWeights};
-    -- We fix the dualizing module w, as a graded S-module. As a result, Macaulay2 automatically remembers Ext^j(M, w)
-    -- (for a number j) in case another function has computed that module earlier.
     bottomdeg := 0;
     topdeg := 0;
     positiveseries := 0;
     negativeseries := 0;
     hilb1 := 0; hilb0 := 0;
-    extmodule1 := Ext^(n-1-cohodeg)(M, w); -- Macaulay2 automatically caches this, in case Ext was computed earlier or will be computed later.
-    poincare extmodule1; -- This caches the Poincare polynomial of extmodule1 = Ext^(n-1-cohodeg)(M, w),
+    poincare E; -- This caches the Poincare polynomial of E = Ext^(n-1-cohodeg)(M, w),
     -- automatically used by hilbertSeries in what follows.
     if cohodeg == 0 then (
 	hilbM := mult(hilbertSeries(M, Reduce => true), T^(-opts.Degree)); -- This is a "Divide".
-	if dim extmodule1 <= 0 then ( -- Here H^1_m(M) has finite length, and so (equivalently) H^0(X,F(*)) is bounded below.
+	if dim E <= 0 then ( -- Here HH^1_m(M) has finite length, and so (equivalently) HH^0(X,F(*)) is bounded below.
 	    -- In this case, we will return the output as a rational function in T.
-	    hilb1 = T^(opts.Degree) * value numerator hilbertSeries(extmodule1, Reduce => true); -- The graded dual of this is local cohomology H^1_m(M),
+	    hilb1 = T^(opts.Degree) * value numerator hilbertSeries(E, Reduce => true); -- The graded dual of this is local cohomology HH^1_m(M),
 	    -- which has finite length in the case at hand. So its Hilbert series is a Laurent polynomial.
-	    -- We arranged that H^0_m(M) = M_tors is zero; so we don't need to subtract off the Hilbert series of Ext^n(M, w),
-	    -- the graded dual of H^0_m(M).
+	    -- We arranged that HH^0_m(M) = M_tors is zero; so we don't need to subtract off the Hilbert series of Ext^n(M, w),
+	    -- the graded dual of HH^0_m(M).
 	    hilb10 := substitute(hilb1, T => T^(-1)); -- This is a Laurent polynomial in ZZ[T] = Z[T, T^(-1)].
 	    positiveseries = add(hilbM, hilb10);
 	    negativeseries = 0;
-	    if value numerator positiveseries == 0 then (  -- In this case, H^0(X,M(*)) = 0.
+	    if value numerator positiveseries == 0 then (  -- In this case, HH^0(X,M(*)) = 0.
 		topdeg = -infinity;
 		bottomdeg = infinity)
 	    else (
@@ -478,15 +449,15 @@ hh(ZZ, SumOfTwists) := Sequence => opts -> (cohodeg, sumoftwists) -> (
 		bottomdeg = first min exponents value numerator positiveseries -- This gives the bottom degree of the output, positiveseries.
 		)
 	    )
-	else ( -- Here extmodule1 is not bounded above, and so H^0(X, F(*)) is not bounded below.
+	else ( -- Here E is not bounded above, and so HH^0(X, F(*)) is not bounded below.
 	    -- We will return the output as a rational function in T (of degree >=0 as a series in T) plus a Laurent polynomial in U = T^(-1)
 	    -- (of degree >0 as a series in U, hence of degree <0 as a series in T).
-	    hilb1 = mult(hilbertSeries(extmodule1, Reduce => true), T^(opts.Degree));
-	    pospart1 := hilbertSeries(extmodule1, Order => 1 - opts.Degree) * T^(opts.Degree); -- This is a Laurent polynomial (not series)
+	    hilb1 = mult(hilbertSeries(E, Reduce => true), T^(opts.Degree));
+	    pospart1 := hilbertSeries(E, Order => 1 - opts.Degree) * T^(opts.Degree); -- This is a Laurent polynomial (not series)
 	    -- in degrees <= 0, but we'll change T to T^{-1}; hence the name "pospart1".
 	    negpart1 := add(hilb1, -pospart1); -- This is a "Divide", the part of hilb1 in T-degree > 0.
-	    -- We arranged that H^0_m(M) = M_tors is zero, so we don't need to subtract off a contribution from Ext^n(M,w),
-	    -- the graded dual of H^0_m(M).
+	    -- We arranged that HH^0_m(M) = M_tors is zero, so we don't need to subtract off a contribution from Ext^n(M,w),
+	    -- the graded dual of HH^0_m(M).
 	    pospart10 := substitute(pospart1, T => T^(-1)); -- A polynomial in T.
 	    negpart10 := substitute(negpart1, T => U); -- A "Divide" in U, of U-degree >= 1 as a series.
 	    negpartM := hilbertSeries(M, Order => opts.Degree) * T^(-opts.Degree); -- The part of hilbM of T-degree < 0.
@@ -497,9 +468,9 @@ hh(ZZ, SumOfTwists) := Sequence => opts -> (cohodeg, sumoftwists) -> (
 	    )
 	)
     else (  -- Here we are computing cohomology in some degree > 0.
-	hilb1 = mult(hilbertSeries(extmodule1, Reduce => true), T^(opts.Degree)); -- Here extmodule1 = Ext^{n-1-cohodeg)(M,w).
+	hilb1 = mult(hilbertSeries(E, Reduce => true), T^(opts.Degree)); -- Here E = Ext^{n-1-cohodeg)(M,w).
 	-- This is a bounded below series in T. It remains to replace T by U = T^(-1),
-	-- compute some properties, and give the output in the form we want. (If H^cohodeg(X, F(*)) is bounded above and below,
+	-- compute some properties, and give the output in the form we want. (If HH^cohodeg(X, F(*)) is bounded above and below,
 	-- we will write the output in terms of T.)
 	if value numerator hilb1 == 0 then (
 	    bottomdeg = infinity;
@@ -509,7 +480,7 @@ hh(ZZ, SumOfTwists) := Sequence => opts -> (cohodeg, sumoftwists) -> (
 	else (  -- Here the output is not zero.
 	    topdeg = -first min exponents value numerator hilb1; -- This is minus the bottom degree of the numerator,
 	    -- which is a Laurent polynomial in T.
-	    if value denominator hilb1 == 1 then (  -- In this case, H^(cohodeg)(X, F(*)) is bounded above and below.
+	    if value denominator hilb1 == 1 then (  -- In this case, HH^(cohodeg)(X, F(*)) is bounded above and below.
 		bottomdeg = -first degree value numerator hilb1;
 		positiveseries = substitute(hilb1, T => T^(-1));
 		negativeseries = 0)
@@ -520,8 +491,8 @@ hh(ZZ, SumOfTwists) := Sequence => opts -> (cohodeg, sumoftwists) -> (
 		)
 	    )
 	);
-    ("The following is correct in all degrees. Bottom degree:", bottomdeg, "top degree:", topdeg, "cohomology as a series in T:", positiveseries,
-	"plus cohomology as a series in U = T^(-1):", negativeseries))
+    ("The following is correct in all degrees. Bottom degree:", bottomdeg, "top degree:", topdeg, "cohomology as a series in T:",
+	positiveseries, "plus cohomology as a series in U = T^(-1):", negativeseries))
 
 -----------------------------------------------------------------------------
 -- cohomology
@@ -825,7 +796,7 @@ truncatedDual = (E, e) -> (
     -- multiply each generator of E with degree d_i <= -e
     -- by each variable x_j to the power roundup((-e+1-d_i)/a_j).
     rels2 := flatten apply(gensToKeep,
-	i -> apply(n, j -> ((S_j)^-((degsE#i#0 - 1 + e) // degs#j#0) * E_i)));
+	i -> apply(variablePowers(S_*, 1 - e - degsE#i#0), g -> g * E_i));
     -- At the moment, just writing E/(rels1|rels2) would typically not
     -- be homogeneous, hence this more complex formulation.
     E1 := minimalPresentation (E / image map(E, , matrix(rels1 | rels2)));

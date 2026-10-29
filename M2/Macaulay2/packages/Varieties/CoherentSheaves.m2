@@ -245,8 +245,8 @@ CoherentSheaf == ZZ            := Boolean => (F, z) -> (
     -- FIXME: dim module F <= 0 breaks for toric varieties
     if z == 0 then -* dim module F <= 0 *- hilbertPolynomial F == 0
     else error "attempted to compare sheaf to nonzero integer")
-CoherentSheaf == Module        := Boolean => (F, M) -> F == sheaf M
-Module        == CoherentSheaf := Boolean => (M, F) -> sheaf M == F
+CoherentSheaf == Module        := Boolean => (F, M) -> F == sheaf(variety F, M)
+Module        == CoherentSheaf := Boolean => (M, F) -> F == M
 ZZ            == CoherentSheaf := Boolean => (z, F) -> F == z
 -- isIsomorphic is defined in SheafMaps.m2 because we return the isomorphism as well
 

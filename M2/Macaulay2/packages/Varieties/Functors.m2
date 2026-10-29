@@ -364,6 +364,13 @@ mult = (f1, f2) -> Divide(value(numerator f1)*value(f2),denominator f1)
 -- types of input, we likewise use value(f2) here.)
 -- The denominator of f1 is a "Product", something like (1-T^2)(1-T^3).
 
+-- For A = ZZ[T,T^(-1)], form ZZ[U,U^(-1)] with U representing T^(-1).
+-- Give U weight -1 so that its monomials have the corresponding order.
+inverseDegreesRing = A -> newRing(A,
+    Variables => {getSymbol "U"},
+    MonomialOrder => {MonomialSize => 32, Weights => {-1}, GroupLex => 1, Position => Up},
+    Inverses => true)
+
 -- Compute the top degree of a series in T and T^{-1}. The input is positiveseries (a "Divide" in a variable T)
 -- and negativeseries (a "Divide" in a variable U, viewed as T^(-1)). It is assumed that all terms of negativeseries
 -- have degree (in terms of T) below the degree of all terms of positiveseries. The output
@@ -419,9 +426,8 @@ hh(ZZ, SumOfTwists) := Sequence => opts -> (cohodeg, sumoftwists) -> (
     (M, E) := cohomologyModules(cohodeg, F);
     A := degreesRing ring M; -- This is a ring of the form "ZZ[T]" (meaning Z[T,T^(-1)]).
     T := A_0; -- This is the variable in the ring A.
-    U := getSymbol "U"; -- FIXME
-    B := newRing(A,Variables=>{U},MonomialOrder=>{MonomialSize=>32,Weights=>{-1},GroupLex=>1,Position=>Up},Inverses=>true);
-    U = B_0;
+    B := inverseDegreesRing A;
+    U := B_0;
     -- Thus B is a ring of the form "ZZ[U]" (meaning Z[U,U^(-1)]). We think of U as meaning T^(-1).
     bottomdeg := 0;
     topdeg := 0;

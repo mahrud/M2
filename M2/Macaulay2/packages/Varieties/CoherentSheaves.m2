@@ -664,13 +664,18 @@ idealSheaf = method(TypicalValue => CoherentSheaf)
 idealSheaf Variety := X -> sheaf(ambient X, ideal (ring X).relations)
 
 canonicalSheaf = method(TypicalValue => CoherentSheaf, Options => options cotangentSheaf)
-canonicalSheaf Variety := opts -> X -> (
+canonicalSheaf ProjectiveVariety := opts -> X -> (
+    R := assertWeightedZZGraded ring X;
+    -- In the weighted case, the determinant of the naive cotangent complex C_0 -> C_(-1)
+    -- is the determinant of C_0 (as computed here), since C_(-1) = O_X.
+    omega1 := if isStandardGraded R then cotangentSheaf(X, opts) else (naiveCotangentComplex(X, opts))_0;
     prune' := if opts.MinimalGenerators then minimalPresentation else identity;
-    if isProjective X and not isStandardGraded ring X then omega1 := (naiveCotangentComplex(X, opts))_0
-    else omega1 = cotangentSheaf(X, opts);
-    sheaf_X prune' module dual dual determinant(omega1, Strategy => opts.Strategy))
--- In the weighted case, the determinant of the naive cotangent complex C_0 -> C_(-1)
--- is the determinant of C_0 (as computed here), since C_(-1) = O_X.
+    sheaf(X, prune' module dual dual determinant(omega1, Strategy => opts.Strategy)))
+
+canonicalSheaf AffineVariety := opts -> X -> (
+    omega1 := cotangentSheaf(X, opts);
+    prune' := if opts.MinimalGenerators then minimalPresentation else identity;
+    sheaf(X, prune' module dual dual determinant(omega1, Strategy => opts.Strategy)))
 
 -- This function computes the sheaf of reflexive differentials of a given closed substack X of a weighted projective space.
 -- At least when X is normal and well-formed (not necessarily quasi-smooth), its direct image sheaf

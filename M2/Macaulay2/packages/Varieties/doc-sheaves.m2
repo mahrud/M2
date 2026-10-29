@@ -531,7 +531,8 @@ Node
 Node
   Key
     canonicalSheaf
-   (canonicalSheaf, Variety)
+   (canonicalSheaf, ProjectiveVariety)
+   (canonicalSheaf, AffineVariety)
    [canonicalSheaf, MinimalGenerators]
    [canonicalSheaf, Strategy]
     canonicalBundle -- TODO: deprecate
@@ -1024,7 +1025,7 @@ Node
       of the sheaf $\Omega^m_X$ of $m$-forms.
     Text
       We compute the sheaf of reflexive 2-forms on some affine surfaces. Equivalently, this is
-      the @TO2{(canonicalSheaf, Variety), "canonical sheaf"}@ of these surfaces.
+      the @TO2{canonicalSheaf, "canonical sheaf"}@ of these surfaces.
     Example
       R0 = QQ[x,y,z];
       R1 = R0/(x^2+y^2+z^2-1);

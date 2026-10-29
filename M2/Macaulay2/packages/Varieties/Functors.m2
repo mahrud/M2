@@ -88,6 +88,10 @@ torsionFreeLift = F -> (
     if F.cache.?TorsionFreeLift then F.cache.TorsionFreeLift else (
         torsionFreeModule F; F.cache.TorsionFreeLift))
 
+-- For d > 0 and R positively ZZ-graded, these powers generate an ideal
+-- concentrated in degrees >= d and containing a power of the irrelevant ideal.
+variablePowers = (B, d) -> apply(B, g -> g ^ (ceiling(d / sum degree g)))
+
 -- Let X = Proj R, where R = S/I and S is a positively graded polynomial ring.
 -- For a homogeneous ideal B in S containing a power of the irrelevant ideal,
 -- compute Hom_S(B, N'), viewed as an R-module, where N represents F and has no
@@ -204,7 +208,7 @@ twistedGlobalSectionsModule = (F, bound) -> (
     -- Bp = (x_i ^ ceiling(p / deg x_i)) contains a power of the irrelevant ideal
     -- and is concentrated in degrees at least p.
     -- TODO: substitute with appropriate irrelevant ideal here
-    Bp := ideal apply(gens S, degrees S, (x, d) -> x ^ (ceiling(p / d#0)));
+    Bp := ideal variablePowers(S_*, p);
     G := globalSectionsModule(F, Bp);
     if complete then (-infinity, -infinity, G)
     else (bound, bound, G))
@@ -707,8 +711,7 @@ cohomologyByExtensions = (opts, p, X, F, bound) -> (
     then if p == 0 then N else R^0
     -- take Bp = ideal( x_i ^ ceiling(j / d_i) )
     else (
-	Bp := ideal apply(gens S, degs,
-	    (x, d) -> x ^ (ceiling(j / d#0)));
+	Bp := ideal variablePowers(S_*, j);
 	--
 	if p == 0 then output = globalSectionsModule(F, Bp)
 	else (
@@ -1039,7 +1042,7 @@ Ext(ZZ, CoherentSheaf, SumOfTwists) := Module => opts -> (m, F, S) -> (
 	E = if e <= 0 then HH^m(HomMN)
 	else (
 	    -- Here e > 0.
-	    Bgens := apply(n, i -> ((R_i)^-((-e)//degs#i#0)));
+	    Bgens := variablePowers(R_*, e);
 	    -- That is, the list Bgens consists of each variable x_i to the power b_i := roundup(e/a_i).
 	    koszulRes := (koszulComplex(Bgens, Concentration => (max(0, n-m-2), n-1)))[n-1];
 	    -- Thus koszulRes is in homological degrees 0, -1, ..., -min(n-1, m+1).

@@ -617,18 +617,19 @@ ext(ZZ, Complex, Complex, ZZ, ZZ) := Sequence => opts -> (cohodeg, C, D, b1, b2)
 -- RHom and Ext
 -----------------------------------------------------------------------------
 
--- For complexes M and N over the ambient polynomial ring, truncate M at the
--- degree used to compute RHom(M~, N~) in twists >= d.
-truncateForRHom = (M, N, d) -> (
+-- For M and N over the ambient polynomial ring, truncate M at the degree
+-- used to compute RHom(M~, N~) in twists >= d, or Ext^m(M~, N~) when d = 0.
+-- Use m = infinity for RHom; for Ext^m, cap the homology dimensions at m.
+truncateForRHom = (M, N, d, m) -> (
     H := prune HH N;
     (lo, hi) := concentration H;
-    L := for i from lo to hi list dim H_i;
+    L := for i from lo to hi list min(dim H_i, m);
     F:= for i from lo to hi list resolution H_i;
     -- TODO: double check that length of a resolution doesn't prune it!
     P := apply(F, length);
     l := max L;
     n := numgens ring M - 1; -- dimension of the ambient projective space
-    -- F_i resolves H_(lo+i), which has dimension L_i; the resolution has length P_i.
+    -- F_i resolves H_(lo+i); L_i = min(dim H_(lo+i), m), and P_i is the resolution length.
     -- The bound uses the maximum of deg(generator of (F_i)_j) - j over the terms with n - L_i <= j <= P_i.
     if max P >= n - l then (
         a := max for i from 0 to #F-1 list
@@ -653,7 +654,7 @@ RHom(Complex,       Complex) := Complex => (C, D) -> (
     N := liftComplex module D;
     if not isAffineRing ring M
     then error "expected sheaves on a variety over a field";
-    M = truncateForRHom(M, N, 0);
+    M = truncateForRHom(M, N, 0, infinity);
     part(0, Hom(res M, N, DegreeLimit => 0))
     )
 
@@ -671,7 +672,7 @@ RHom(Complex, Complex,       ZZ) := Complex => (C, D, d) -> (
     N := liftComplex module D;
     if not isAffineRing ring M
     then error "expected sheaves on a variety over a field";
-    M = truncateForRHom(M, N, d);
+    M = truncateForRHom(M, N, d, infinity);
     truncate(d, Hom(res M, N))
     )
 
@@ -685,18 +686,7 @@ Ext(ZZ, CoherentSheaf, Complex) := Complex => opts -> (m, C, D) -> (
     z := degree 1_R;
     if not isAffineRing R
     then error "expected sheaves on a variety over a field";
-    H := prune HH N;
-    (loH, hiH) := concentration H;
-    L := for i from loH to hiH list min(dim H_i,m);
-    l := max L;
-    Resns := for i from loH to hiH list resolution liftModule H_i;
-    P := for i in Resns list length i;
-    p := max P;
-    n := dim ring (H_loH) - 1;
-    if p >= n - l then (
-	a := max for i from 0 to length(Resns)-1 list max apply(n - L_i .. P_i, j-> (max degrees (Resns_i)_j)#0 - j);
-	r := a - l + 1;
-	M = truncate(r, M, MinimalGenerators => false));
+    M = truncateForRHom(M, N, 0, m);
     (loD, hiD) := concentration D;
     if loD === hiD
     then complex(part(z, Ext^m(M, module D_loD, opts)), Base => loD)

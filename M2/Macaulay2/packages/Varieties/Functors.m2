@@ -256,19 +256,19 @@ hh(ZZ, CoherentSheaf) := ZZ => opts -> (cohodeg, F) -> (
 	else numcols basis module F);
     if F.cache.?BaseTwist then return hh^cohodeg(F.cache.BaseTwist#0, Degree => opts.Degree + first F.cache.BaseTwist#1);
     -- Thus we reduce to the case where the sheaf F was not defined as a twist.
-    R2 := ring module F;
+    R := ring module F;
     M := torsionFreeLift F;
-    R1 := assertWeightedZZGraded ring M; -- R1 is a graded polynomial ring, and M is a simplified R1-module that represents the sheaf F.
+    S := assertWeightedZZGraded ring M; -- S is a graded polynomial ring, and M is a simplified S-module that represents the sheaf F.
     -- In particular, we have arranged that M has no m-torsion (where m is the maximal ideal R1_(>0)).
-    A := degreesRing R1; -- This is a ring of the form "ZZ[T]" (meaning Z[T,T^(-1)]).
+    A := degreesRing S; -- This is a ring of the form "ZZ[T]" (meaning Z[T,T^(-1)]).
     T := A_0; -- This is the variable in the ring A.
-    degs := degrees R1; -- This is a list of the form {{1},{9},{15},{22}}.
-    n := #degs; -- So P = Proj R1 has dimension n-1.
+    degs := degrees S; -- This is a list of the form {{1},{9},{15},{22}}.
+    n := #degs; -- So P = Proj S has dimension n-1.
     sumOfWeights := first sum degs; -- This is the sum of the weights, that is, n+sigma in Symonds's notation,
     -- for P = P^{n-1}(a_0,...,a_(n-1)).
-    R1.cache ??= new MutableHashTable;
-    ww := R1.cache.Dualizing ??= R1^{-sumOfWeights};
-    -- We fix the dualizing module ww, as a graded R1-module. As a result, Macaulay2 automatically remembers Ext^j(M, ww)
+    S.cache ??= new MutableHashTable;
+    ww := S.cache.Dualizing ??= S^{-sumOfWeights};
+    -- We fix the dualizing module ww, as a graded S-module. As a result, Macaulay2 automatically remembers Ext^j(M, ww)
     -- (for a number j) in case another function has computed that module earlier.
     output := 0;
     if cohodeg == 0 then (
@@ -324,19 +324,19 @@ hh(ZZ, CoherentSheaf, ZZ, ZZ) := RingElement => opts -> (cohodeg, F, b1, b2) -> 
     if instance(F, SheafOfRings) then F = F^1; -- That makes F a CoherentSheaf.
     if not instance(F, CoherentSheaf) or not instance(b1, ZZ) or not instance(b2, ZZ) or b1>b2 then (
 	error "the input should be in the form hh^i(F,b1,b2), with F a coherent sheaf and b1 <= b2 integers");
-    R2 := ring module F;
+    R := ring module F;
     M := torsionFreeLift F;
-    R1 := assertWeightedZZGraded ring M; -- R1 is a graded polynomial ring, and M is a simplified R1-module that represents the sheaf F.
+    S := assertWeightedZZGraded ring M; -- S is a graded polynomial ring, and M is a simplified S-module that represents the sheaf F.
     -- In particular, we have arranged that M has no m-torsion (where m is the maximal ideal R1_(>0)).
-    A := degreesRing R1; -- This is a ring of the form "ZZ[T]" (meaning Z[T,T^(-1)]).
+    A := degreesRing S; -- This is a ring of the form "ZZ[T]" (meaning Z[T,T^(-1)]).
     T := A_0; -- This is the variable in the ring A.
-    degs := degrees R1; -- This is a list of the form {{1},{9},{15},{22}}.
-    n := #degs; -- So P = Proj R1 has dimension n-1.
+    degs := degrees S; -- This is a list of the form {{1},{9},{15},{22}}.
+    n := #degs; -- So P = Proj S has dimension n-1.
     sumOfWeights := first sum degs; -- This is the sum of the weights, that is, n+sigma in Symonds's notation,
     -- for P = P^{n-1}(a_0,...,a_(n-1)).
-    R1.cache ??= new MutableHashTable;
-    ww := R1.cache.Dualizing ??= R1^{-sumOfWeights};
-    -- We fix the dualizing module ww, as a graded R1-module. As a result, Macaulay2 automatically remembers Ext^j(M, ww)
+    S.cache ??= new MutableHashTable;
+    ww := S.cache.Dualizing ??= S^{-sumOfWeights};
+    -- We fix the dualizing module ww, as a graded S-module. As a result, Macaulay2 automatically remembers Ext^j(M, ww)
     -- (for a number j) in case another function has computed that module earlier.
     output := 0;
     extmodule1 := Ext^(n-1-cohodeg)(M, ww);
@@ -432,23 +432,23 @@ hh(ZZ, SumOfTwists) := Sequence => opts -> (cohodeg, sumoftwists) -> (
     -- if F is input as a SheafOfRings, SumOfTwists automatically turns it into a CoherentSheaf; so that's what this function receives.
     if F.cache.?BaseTwist then return hh^cohodeg((F.cache.BaseTwist#0)(*), Degree => opts.Degree + first F.cache.BaseTwist#1);
     -- Thus we reduce to the case where the sheaf F was not defined as a twist.
-    R2 := ring module F;
+    R := ring module F;
     M := torsionFreeLift F;
-    R1 := assertWeightedZZGraded ring M; -- R1 is a graded polynomial ring, and M is a simplified R1-module that represents the sheaf F.
+    S := assertWeightedZZGraded ring M; -- S is a graded polynomial ring, and M is a simplified S-module that represents the sheaf F.
     -- In particular, we have arranged that M has no m-torsion (where m is the maximal ideal R1_(>0)).
-    A := degreesRing R1; -- This is a ring of the form "ZZ[T]" (meaning Z[T,T^(-1)]).
+    A := degreesRing S; -- This is a ring of the form "ZZ[T]" (meaning Z[T,T^(-1)]).
     T := A_0; -- This is the variable in the ring A.
     U := getSymbol "U";
     B := newRing(A,Variables=>{U},MonomialOrder=>{MonomialSize=>32,Weights=>{-1},GroupLex=>1,Position=>Up},Inverses=>true);
     U = B_0;
     -- Thus B is a ring of the form "ZZ[U]" (meaning Z[U,U^(-1)]). We think of U as meaning T^(-1).
-    degs := degrees R1; -- This is a list of the form {{1},{9},{15},{22}}.
-    n := #degs; -- So P = Proj R1 has dimension n-1.
+    degs := degrees S; -- This is a list of the form {{1},{9},{15},{22}}.
+    n := #degs; -- So P = Proj S has dimension n-1.
     sumOfWeights := first sum degs; -- This is the sum of the weights, that is, n+sigma in Symonds's notation,
     -- for P = P^{n-1}(a_0,...,a_(n-1)).
-    R1.cache ??= new MutableHashTable;
-    w := R1.cache.Dualizing ??= R1^{-sumOfWeights};
-    -- We fix the dualizing module w, as a graded R1-module. As a result, Macaulay2 automatically remembers Ext^j(M, w)
+    S.cache ??= new MutableHashTable;
+    w := S.cache.Dualizing ??= S^{-sumOfWeights};
+    -- We fix the dualizing module w, as a graded S-module. As a result, Macaulay2 automatically remembers Ext^j(M, w)
     -- (for a number j) in case another function has computed that module earlier.
     bottomdeg := 0;
     topdeg := 0;

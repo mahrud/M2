@@ -658,10 +658,10 @@ cotangentSheaf(ZZ, Variety) := opts -> (i, X) -> (
 tangentSheaf = method(TypicalValue => CoherentSheaf, Options => options cotangentSheaf)
 tangentSheaf Variety := opts -> X -> (
     prune' := if opts.MinimalGenerators then minimalPresentation else identity;
-    sheaf_X prune' module dual cotangentSheaf(X, opts))
+    sheaf(X, prune' module dual cotangentSheaf(X, opts)))
 
 idealSheaf = method(TypicalValue => CoherentSheaf)
-idealSheaf Variety := X -> sheaf ideal (ring X).relations
+idealSheaf Variety := X -> sheaf(ambient X, ideal (ring X).relations)
 
 canonicalSheaf = method(TypicalValue => CoherentSheaf, Options => options cotangentSheaf)
 canonicalSheaf Variety := opts -> X -> (
@@ -684,7 +684,7 @@ reflexiveDifferentials Variety := opts -> X -> reflexiveDifferentials(1, X, opts
 -- on the coarse moduli space Y of X is the sheaf of reflexive i-forms on Y.
 reflexiveDifferentials(ZZ, Variety) := opts -> (i, X) -> (
     prune' := if opts.MinimalGenerators then minimalPresentation else identity;
-    sheaf_X prune' module dual dual exteriorPower(i, cotangentSheaf(X, opts), Strategy => opts.Strategy))
+    sheaf(X, prune' module dual dual exteriorPower(i, cotangentSheaf(X, opts), Strategy => opts.Strategy)))
 
 dualizingSheaf = method(TypicalValue => CoherentSheaf, Options => options cotangentSheaf)
 

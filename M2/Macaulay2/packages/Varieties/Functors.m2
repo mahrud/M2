@@ -288,16 +288,11 @@ hh(ZZ, CoherentSheaf) := ZZ => opts -> (cohodeg, F) -> (
     ww := S.cache.Dualizing ??= S^{-sumOfWeights};
     -- We fix the dualizing module ww, as a graded S-module. As a result, Macaulay2 automatically remembers Ext^j(M, ww)
     -- (for a number j) in case another function has computed that module earlier.
-    output := 0;
-    if cohodeg == 0 then (
-	output = hilbertFunction(-(opts.Degree), Ext^(n-1-cohodeg)(M, ww));
-	-- We have arranged that H^0_m(M) = M_tors is zero, so we don't need to subtract its graded dual Ext^(n-cohodeg)(M, ww).
-	output = output + hilbertFunction(opts.Degree, M)
-	)
-    else (
-	output = hilbertFunction(-(opts.Degree), Ext^(n-1-cohodeg)(M, ww))
-	)
-    )
+    output := hilbertFunction(-opts.Degree, Ext^(n-1-cohodeg)(M, ww));
+    -- The module M has no irrelevant torsion, so its zeroth local cohomology vanishes.
+    if cohodeg == 0 then output = output + hilbertFunction(opts.Degree, M);
+    output)
+
 
 hh(ZZ, SheafOfRings) := ZZ => opts -> (cohodeg, O) -> hh^cohodeg(O^1, opts)
 
@@ -356,24 +351,12 @@ hh(ZZ, CoherentSheaf, ZZ, ZZ) := RingElement => opts -> (cohodeg, F, b1, b2) -> 
     ww := S.cache.Dualizing ??= S^{-sumOfWeights};
     -- We fix the dualizing module ww, as a graded S-module. As a result, Macaulay2 automatically remembers Ext^j(M, ww)
     -- (for a number j) in case another function has computed that module earlier.
-    output := 0;
     extmodule1 := Ext^(n-1-cohodeg)(M, ww);
-    poincare extmodule1; -- This caches the Poincare polynomial of extmodule1 = Ext^(n-1-cohodeg)(M, ww),
-    -- automatically used by hilbertSeries in what follows.
-    if cohodeg == 0 then (
-	-- We have arranged that H^0_m(M) = M_tors is zero, so we don't need to subtract off Ext^n(n-cohodeg)(M, ww),
-	-- the graded dual to H^0_m(M).
-	output = hilbertSeries(extmodule1, Order => -b1+1);
-	output = invertvar(output); -- This is what we want, in degrees at least b1.
-	output = output + hilbertSeries(M, Order => b2+1);
-	output = part(b1, b2, output) -- We remove terms of degree below b1 or above b2.
-	)
-    else (
-	output = hilbertSeries(extmodule1, Order => -b1+1);
-	output = invertvar(output); -- This is the answer, in degrees at least b1.
-	output = part(b1, b2, output) -- We remove terms of degree above b2.
-	);
-    output*T^-(opts.Degree))
+    poincare extmodule1; -- Cache the Poincare polynomial used by hilbertSeries.
+    output := invertvar hilbertSeries(extmodule1, Order => -b1+1);
+    if cohodeg == 0 then output = output + hilbertSeries(M, Order => b2+1);
+    part(b1, b2, output) * T^-opts.Degree)
+
 
 hh(ZZ, SheafOfRings, ZZ, ZZ) := RingElement => opts -> (cohodeg, O, b1, b2) -> hh^cohodeg(O^1, b1, b2, opts)
 

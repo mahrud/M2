@@ -624,163 +624,145 @@ protect Direct
 protect DirectNonPrint
 protect NonPrint
 
--- Alternate version 2 of HH^i(F(>=b)), "cohomologyDirect". This can be called by the usual cohomology function,
--- for example by "HH^i(F(>=b), Degree => Direct)". Eventually, "cohomology" should allow more options,
--- so that we can use a better notation such as "HH^i(F(>=b), Strategy => Direct)".
--- In any case, when i>0, this option uses a completely different algorithm,
--- based on Ext from an ideal of the form (x_0^(b_0),x_1^(b_1),...x_(n-1)^(b_(n-1))), rather than using local duality.
--- This can be much faster or much slower than the main function HH^i(F(>=b)); so both options may be worth a try.
--- One reason for making the other algorithm the main one is that it gives
--- the complete answer when the cohomology is bounded below. This function only returns a module
--- which is correct in at least the given degree b (and it prints that fact).
+-- HH^p(F(>=b), Strategy => Ext)
 --
--- One choice for speed in this function is that it uses the complete intersection ideal
--- above, rather than the truncations R_(>=j) which have more complicated free resolutions. This function also uses
--- a bound based on the minimal free resolution of M, which is sharper than just using the regularity of M.
---
--- The distinction between a weighted projective space as a stack X and its associated coarse moduli space, f: X -> V,
--- does not matter for computing cohomology. Indeed, a finitely generated graded module M determines a coherent sheaf M~
--- on X, and it is a fact that H^i(X, M~) = H^i(V, f_*(M~)) for every i. Twists are interpreted by tensoring with
--- the line bundles O(c) on the stack, which ensures that H^i(X,M~(c)) = H^i(X,M(c)~).
---
--- This function takes more time if you ask for a larger range of twists, even if the cohomology is zero
--- in part of that range. It might be reasonable to first run hh^i(F*)), which computes
--- the Hilbert series of cohomology in all degrees, and then (if you want cohomology as a module)
--- apply this function starting in the lowest degree where the cohomology is not zero.
---
--- An option is "Print => false", which avoids printing to the screen
--- and instead returns a sequence (b0, b1, M0) as output, meaning that M0 is a module that maps to H^i(X, F(*)),
--- the map is an isomorphism in degrees at least b0, and it is surjective in degrees at least b1. (These bounds
--- need not be optimal.) That option is recommended when this function is called
--- by another function, rather than by the user.
---
-cohomologyByExtensions = (opts, cohodeg, X, F, bound) -> (
-    R2 := ring module F;
-    quot := torsionFreeMap F; -- The map from the original R2-module M to a simplified module N (at least simplified to M/M_tors).
-    N := target quot;
-    N' := torsionFreeLift F;
-    R1 := assertWeightedZZGraded ring N'; -- R1 is a graded polynomial ring, and N' is N as an R1-module.
-    -- In particular, N' is m-torsion-free, where m is the maximal ideal of R1.
-    output := 0;
-    degs := degrees R1; -- This is a list of the form {{1},{9},{15},{22}}, say.
-    n := #degs; -- So P = Proj R1 has dimension n-1.
-    sumOfWeights := sum degs;
-    -- Thus sumOfWeights = sum_i |x_i|, where R1 = k[x_0,...,x_(n-1)].
-    bettitable := betti res(N', LengthLimit => n-cohodeg); -- The Betti numbers of the minimal resolution ... -> F_1 -> F_0 -> N' -> 0,
-    -- correct out to F_{n-cohodeg}.
-    nonzerokeys := select(keys bettitable, k -> bettitable#k != 0);
-    relevantpart0 := select(nonzerokeys, (i,d,h) -> (i == n-cohodeg));
-    relevantpart1 := select(nonzerokeys, (i,d,h) -> (i == n-cohodeg-1));
-    maxdeg0 := max apply(relevantpart0, (i,d,h) -> h); -- The maximum degree of a generator of F_{n-cohodeg}.
-    maxdeg1 := max apply(relevantpart1, (i,d,h) -> h); -- The maximum degree of a generator of F_{n-cohodeg-1}.
-    maxdeg := max(maxdeg0, maxdeg1); -- The maximum degree of a generator of F_{n-cohodeg} or F_{n-cohodeg-1}.
-    -- It is -infinity if those two free modules are zero.
-    -- Then the map Ext^c_R1(M2,N')_a -> H^c(X, F(a)) is an isomorphism for all a >= bound, for any homogeneous ideal M2 in R1 that lives
-    -- in degrees > maxdeg - sumOfWeights - bound and that contains a power of the irrelevant ideal. So, define j by:
-    -- maxdeg+1-sumOfWeights-bound;
-    -- Previous versions took j to be reg_{Symonds}(N') + 1 - cohodeg - bound = reg_{Macaulay2}(N') - sumOfWeights + n + 1 - cohodeg - bound,
-    -- which gave a weaker result.
-    -- Also, for this choice of j and hence M2, the map from Ext^c to H^c is surjective
-    -- in degrees a >= bound - (maxdeg-maxdeg1). That adds information if maxdeg1 < maxdeg0.
-    -- Finally, if cohodeg = 0, then (because N is m-torsion-free) the map from Ext^c to H^c is injective in all degrees.
-    -- So, in this case, we can instead take j = maxdeg1+1-sumOfWeights-bound, and then the map is surjective (hence an isomorphism)
-    -- in degrees >= bound.
-    j := 0;
-    if cohodeg == 0 then j = maxdeg1 + 1 - sumOfWeights - bound
-    else j = maxdeg + 1 - sumOfWeights - bound;
+cohomologyByExtensions = (opts, p, X, F, bound) -> (
+    -- when p > 0 this strategy uses a completely different algorithm based on
+    -- HH^p(X, M^~(a)) = Ext^p_R(res B, M)_a where B = (x_0^b_0,...,x_(n-1)^b_(n-1)).
+    -- This can be much faster or much slower than the default algorithm.
     --
-    -- We need to construct a homogeneous ideal M2 in the graded polynomial ring R1 that is concentrated
-    -- in degrees at least j and that contains a power of the irrelevant ideal (x_0,...,x_(n-1)). The following
-    -- seems like the best choice for efficiency.
-    if j <= 0 then (
-	-- In this case, we can take M2 = R1, which gives the following results.
-	if cohodeg == 0 then output = N
-	-- output = truncate(bound, N);
-	-- One might prefer to truncate at bound. As it is, we output a module that is only known
-	-- to be correct in degrees at least bound. But this seems OK, especially since we print an explanation.
-	else output = R2^0  -- This is zero, as an R2-module.
-	)
+    -- Note that while the default algorithm gives the complete cohomology module
+    -- when the cohomology is bounded below, this algorithm only returns a module
+    -- which is correct in degrees >= b, and may take more time if you ask for a
+    -- larger range of twists, even if the cohomology is zero in part of that range.
+    --
+    -- One choice for speed is using the complete intersection ideal B defined above,
+    -- rather than the truncations R_(>=j) which have more complicated free resolutions.
+    -- This function also uses a bound based on the minimal free resolution of M,
+    -- which is sharper than just using the regularity of M.
+    --
+    -- It might be reasonable to first run hh^i(X, F(*))), which computes the Hilbert series
+    -- the cohomology module in all degrees, and then (if you want cohomology as a module)
+    -- apply this function starting in the lowest degree where the cohomology is not zero.
+    --
+    M := module F;
+    R := assertWeightedZZGraded ring M;
+    quot := torsionFreeMap F; -- the map M -> N = M/M_tors
+    N0 := torsionFreeLift F;  -- kill m-torsion and pushforward to S
+    N := target quot;
+    S := ring N0;
+    degs := degrees S; -- This is a list of the form {{1},{9},{15},{22}}, say.
+    n := numgens S; -- 1 + dim Proj S
+    w := first sum degs;
+    -- TODO: do we need more than poincare N0?
+    bettitable := betti freeResolution(N0, LengthLimit => n - p);
+    -- The Betti numbers of the minimal free resolution
+    -- ... -> F_1 -> F_0 -> N0 -> 0, correct up to F_{n-p}.
+    nonzerokeys := select(keys bettitable, k -> bettitable#k != 0);
+    relevantpart0 := select(nonzerokeys, (i,d,h) -> (i == n-p));
+    relevantpart1 := select(nonzerokeys, (i,d,h) -> (i == n-p-1));
+    maxdeg0 := max apply(relevantpart0, (i,d,h) -> h); -- The maximum degree of a generator of F_{n-p}.
+    maxdeg1 := max apply(relevantpart1, (i,d,h) -> h); -- The maximum degree of a generator of F_{n-p-1}.
+    maxdeg := max(maxdeg0, maxdeg1); -- The maximum degree of a generator of F_{n-p} or F_{n-p-1}.
+    -- It is -infinity if those two free modules are zero.
+    -- Then the map Ext^c_S(Bp,N0)_a -> HH^c(X, F(a)) is an isomorphism for all a >= bound, for any homogeneous ideal Bp in S that lives
+    -- in degrees > maxdeg - w - bound and that contains a power of the irrelevant ideal. So, define j by:
+    -- maxdeg+1-w-bound;
+    -- Previous versions took j to be reg_{Symonds}(N0) + 1 - p - bound = reg_{Macaulay2}(N0) - w + n + 1 - p - bound,
+    -- which gave a weaker result.
+    -- Also, for this choice of j and hence Bp, the map from Ext^c to HH^c is surjective
+    -- in degrees a >= bound - (maxdeg-maxdeg1). That adds information if maxdeg1 < maxdeg0.
+    -- Finally, if p = 0, then (because N is m-torsion-free) the map from Ext^c to HH^c is injective in all degrees.
+    -- So, in this case, we can instead take j = maxdeg1+1-w-bound,
+    -- and then the map is surjective (hence an isomorphism) in degrees >= bound.
+    j := if p == 0
+    then maxdeg1 + 1 - w - bound
+    else maxdeg  + 1 - w - bound;
+    --
+    if p == 0 then (
+        F.cache.TorsionFree = M.cache.TorsionFree;
+        F.cache.GlobalSectionLimit = max(0, j);
+        F.cache.SaturationMap = quot;
+        F.cache.SaturatedLift = N0);
+    output := null;
+    -- We need a homogeneous S-ideal Bp which is concentrated in degrees at least j
+    -- and that contains a power of the irrelevant ideal (x_0,...,x_(n-1)).
+    -- The following seems like the best choice for efficiency:
+    H := if j <= 0
+    -- take Bp = S, which gives the following results
+    then if p == 0 then N else R^0
+    -- take Bp = ideal( x_i ^ ceiling(j / d_i) )
     else (
-	-- Here j > 0.
-	M2gens := apply(n, i -> ((R1_i)^-((-j)//degs#i#0)));
-	-- That is, the list M2gens consists of each variable x_i to the power b_i := roundup(j/a_i).
-	M2matrix := matrix {M2gens};
-	if cohodeg == 0 then (
-	    -- If cohodeg = 0, then we know that N < output < H^0(X, F(*)). Thus the output is always
-	    -- at least as good an approximation to H^0(X, F(*)) as N was, and so we will cache it (unless it is equal to N).
-	    M2 := image M2matrix; -- This is an ideal in R1, viewed as a module.
-	    incR1 := inducedMap(module R1, M2);
-	    inc := incR1 ** R2; -- This is the R2-linear map  M2 tensor_R1 R2 -> R2. (So R2-linear maps from the first module
-	    -- to N are equivalent to R1-linear maps from M2 to N' (which is N as an R1-module).)
-	    iso := inducedMap(Hom(R2, N), N);
+	Bp := ideal apply(gens S, degs,
+	    (x, d) -> x ^ (ceiling(j / d#0)));
+	--
+	-- TODO: can we combine these?
+	if p == 0 then (
+	    -- If p = 0, then we know that N < output < HH^0(X, F(*)).
+	    -- Thus the output is always at least as good an approximation to HH^0(X, F(*)) as N was,
+	    -- and so we will cache it (unless it is equal to N).
+	    inc := inducedMap(module S, module Bp) ** R;
+	    -- This is the R-linear map Bp **_S R -> R. (So R-linear maps from the first module
+	    -- to N are equivalent to S-linear maps from Bp to N0 (which is N as an S-module).)
+	    iso := inducedMap(Hom(R, N), N);
 	    -- we compute the map N -> Gamma_* F as a limit by
 	    -- applying Hom(-, N) to the sequence above
-	    phi := Hom(inc, N, MinimalGenerators => true) * iso; -- Thus phi: N -> G = Hom_R1(M2, N'), viewed as an R2-module.
+	    phi := Hom(inc, N, MinimalGenerators => true) * iso;
+	    -- Thus phi: N -> G = Hom_S(Bp, N0), viewed as an R-module.
 	    -- Note that phi: N -> G is always injective, because we have arranged for N to be m-torsion-free.
 	    -- If phi is surjective, hence an isomorphism, then we will take the output to be the original module N rather than G,
-	    -- so that Macaulay2 remembers any earlier calculations done for N,\ such as Ext calculations.
-	    if isSurjective phi then output = N
+	    -- so that Macaulay2 remembers any earlier calculations done for N, such as Ext calculations.
+	    if isSurjective phi
+	    then output = N
 	    else (
-		--output = minimalPresentation target phi; -- This is Hom_R1(M2, N'), viewed as an R2-module. --DELETE.
-		output = target phi; -- This is Hom_R1(M2, N'), viewed as an R2-module. It may be given as a subquotient, which seems fine.
-		-- output = truncate(bound, M3);
-		-- One might prefer to truncate at bound. As it is, we output a module that is only known
-		-- to be correct in degrees at least bound. But this seems OK, especially since we print an explanation.
+		output = minimalPresentation target phi; -- This is Hom_S(Bp, N0), viewed as an R-module. It may be given as a subquotient, which seems fine.
 		iota := inverse output.cache.pruningMap; -- the map from G to its minimal presentation, output.
 		-- quot is the map from M to N (which may be M/M_tors).
 		F.cache.SaturationMap = iota * phi * quot;
 		F.cache.SaturatedLift = minimalPresentation liftModule output)
 	    )
 	else (
-	    -- Following the advice of the Macaulay2 documentation, for c = cohodeg > 0,
-	    -- we compute the graded module Ext^{c+1}(R1/M2,N'), rather than Ext^c(M2,N') (which is isomorphic).
+	    -- Following the advice of the Macaulay2 documentation, for c = p > 0,
+	    -- we compute the graded module Ext^{c+1}(S/Bp,N0), rather than Ext^c(Bp,N0) (which is isomorphic).
 	    --
-	    -- Also, since we take M2 to be the complete intersection ideal M2=(x_0^b_0,...,x_(n-1)^b_(n-1)), the minimal free resolution
-	    -- of R1/M2 is a Koszul complex, which is self-dual; so Ext^{c+1}_{R1}(R1/M2, N') = Tor_{n-c-1}^{R1}(R1/M2, N')(sum |x_i^b_i|),
+	    -- Also, since we take Bp to be the complete intersection ideal Bp=(x_0^b_0,...,x_(n-1)^b_(n-1)), the minimal free resolution
+	    -- of S/Bp is a Koszul complex, which is self-dual; so Ext^{c+1}_{S}(S/Bp, N0) = Tor_{n-c-1}^{S}(S/Bp, N0)(sum |x_i^b_i|),
 	    -- keeping track of the grading. That avoids dualizing and hence should be faster.
-	    -- Furthermore, since we compute Tor by resolving R1/M2, it is manifestly computed by a complex of R2-modules
-	    -- (using N in place of N'). That avoids having to tensor with R2 at the end of the calculation, which can be slow,
+	    -- Furthermore, since we compute Tor by resolving S/Bp, it is manifestly computed by a complex of R-modules
+	    -- (using N in place of N0). That avoids having to tensor with R at the end of the calculation, which can be slow,
 	    -- because Macaulay2 would have to convert the Ext module from a subquotient module to a quotient.
-	    M2matrixR2 := M2matrix ** R2; -- This is the row matrix (x_0^b_0,...,x_(n-1)^b_(n-1)) over R2.
-	    K := koszulComplex(M2matrixR2, Concentration => (n-cohodeg-2, n-cohodeg));
-	    Torshift := first sum(M2gens, degree); -- This is sum |x_i^b_i|.
-	    output = R2^{Torshift} ** HH_(n-cohodeg-1)(K ** N);
-	    -- output = truncate(bound, output);
-	    -- One might prefer to truncate at bound. As it is, we output a module that is only known
-	    -- to be correct in degrees at least bound. But this seems OK, especially since we print an explanation.
-	    -- Truncating can be slow.
+	    -- Koszul complex on the row matrix (x_0^b_0,...,x_(n-1)^b_(n-1)) over R.
+	    K := koszulComplex(gens Bp ** R, Concentration => (max(0, n-p-2), n-p));
+	    Torshift := first sum degrees Bp; -- This is sum |x_i^b_i|.
+	    output = R^{Torshift} ** HH_(n-p-1)(K ** N);
 	    );
+	output
 	);
-    -- For c = cohodeg > 0, the map from the output module to H^c(X,F(*)) is an isomorphism in degrees >= bound+min(j,0)
-    -- and surjective in degrees >= bound-(maxdeg-maxdeg1)+min(j,0). Moreover, when cohodeg > 0 and j <= 0,
+    -- For c = p > 0, the map from the output module to HH^c(X,F(*)) is an isomorphism in degrees >= bound+min(j,0)
+    -- and surjective in degrees >= bound-(maxdeg-maxdeg1)+min(j,0). Moreover, when p > 0 and j <= 0,
     -- the output module is 0, and so surjectivity implies isomorphism in that case.
-    -- For cohodeg = 0, the map from the output module to H^0(X,F(*)) is always injective, and it is surjective
+    -- For p = 0, the map from the output module to HH^0(X,F(*)) is always injective, and it is surjective
     -- (hence an isomorphism) in degrees >= bound+min(j,0).
     -- We draw the following conclusions.
-    if not opts.Print then return (
-	-- When Print => false, we return a sequence (b, c, M0), meaning that M0 is a module that maps to H^cohodeg(X, F(*)),
-	-- the map is an isomorphism in degrees at least b, and it is surjective in degrees at least c.
-	if j === -infinity or (cohodeg > 0 and j <= 0 and maxdeg1 === -infinity) then (-infinity, -infinity, output)
+    --
+    -- output = truncate(bound, output);
+    -- One might prefer to truncate at bound. As it is, we output a module that is only known
+    -- to be correct in degrees at least bound. But this seems OK, especially since we print an explanation.
+    -- Truncating can be slow.
+    --
+    -- the confidence degrees (b0, b1) indicates that H maps to HH^p(X, F(*))
+    -- isomorphically in degrees >= b0 and surjectively in degrees >= b1.
+    H.cache.interval = (
+	if j === -infinity or (p > 0 and j <= 0 and maxdeg1 === -infinity)
+	then ({-infinity}, {-infinity})
 	else (
-	    if maxdeg1 >= maxdeg0 or cohodeg == 0 then (bound + min(j,0), bound + min(j,0), output)
-	    else ( -- Now we in particular have cohodeg > 0.
-		if maxdeg1 === -infinity then (bound + min(j,0), -infinity, output)
-		else (bound + min(j,0), bound - (maxdeg - maxdeg1) + min(j,0), output))));
-    if j === -infinity or (cohodeg > 0 and j <= 0 and maxdeg1 === -infinity) then (
-	<< "The following module is correct in all degrees.")
-    else (
-	if maxdeg1 >= maxdeg0 or cohodeg == 0 then (
-	    << "The following module is correct in degrees >= " << bound + min(j,0) << ".")
-	else ( -- Now we in particular have cohodeg > 0.
-	    if maxdeg1 === -infinity then (
-		<< "The following module maps isomorphically to the cohomology in degrees >= " << bound + min(j,0)
-		<< " and surjectively in all degrees.")
-	    else (
-		<< "The following module maps isomorphically to the cohomology in degrees >= " << bound + min(j,0)
-		<< " and surjectively in degrees >= " << bound - (maxdeg - maxdeg1) + min(j,0) << ".")
-	    )
-	);
-    output)
+	    if maxdeg1 >= maxdeg0 or p == 0
+	    then ({bound + min(j,0)}, {bound + min(j,0)})
+	    else ( -- Now we in particular have p > 0.
+		if maxdeg1 === -infinity
+		then ({bound + min(j,0)}, {-infinity})
+		else ({bound + min(j,0)}, {bound - (maxdeg - maxdeg1) + min(j,0)}))));
+    H)
 
 -- HH^p(X, F)
 --

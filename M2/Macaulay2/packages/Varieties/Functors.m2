@@ -866,23 +866,8 @@ truncatedDual = (E, e) -> (
 minimalPresentation SheafOfRings  := prune SheafOfRings  := SheafOfRings  => opts -> identity
 minimalPresentation CoherentSheaf := prune CoherentSheaf := CoherentSheaf => opts -> (
     F -> F.cache#(symbol minimalPresentation => opts) ??= tryHooks(
-	(minimalPresentation, CoherentSheaf), (opts, F), (opts, F) -> (
-	    if not isProjective variety F then return sheaf minimalPresentation module F;
-	    -- That handles a sheaf on an affine variety.
-	    if F.cache.?BaseTwist then (-- Here F was defined as a twist of another sheaf, say F = E(shift). We reduce to the calculation for E.
-		shift := first F.cache.BaseTwist#1; -- Here F.cache.BaseTwist#1 should be a degree in the form {3}, and then shift would be 3.
-		H := minimalPresentation F.cache.BaseTwist#0; -- Here F.cache.BaseTwist#0 is the original sheaf E.
-		Gmap := (H.cache.pruningMap)(shift);
-		-- We mainly record F.cache.TorsionFree (as a quotient of F.module) for use in SheafMaps.m2.
-		F.cache.TorsionFree = ((F.cache.BaseTwist#0).cache.TorsionFree)(shift);
-	        F.cache.GlobalSectionLimit = -shift + (F.cache.BaseTwist#0).cache.GlobalSectionLimit)
-	    -- Now F was not defined as a twist. This is the default algorithm.
-	    else (
-		if not F.cache.?SaturationMap then HH^0(F(>=0), Degree => NonPrint);
-		Gmap = sheaf(F.variety, F.cache.SaturationMap));
-	    G := target Gmap;
-	    G.cache.pruningMap = Gmap;
-	    G)))
+        (minimalPresentation, CoherentSheaf), (opts, F),
+        (opts, F) -> sheaf(variety F, prune(module F, opts))))
 
 addHook((minimalPresentation, CoherentSheaf), Strategy => "LocallyFree",
     (opts, F) -> if F.cache.?isLocallyFree and F.cache.isLocallyFree then (
@@ -893,6 +878,17 @@ addHook((minimalPresentation, CoherentSheaf), Strategy => "LocallyFree",
         G := sheaf(variety F, P := prune N);
         G.cache.pruningMap = map(G, F, inverse P.cache.pruningMap * ev);
         G))
+addHook((minimalPresentation, CoherentSheaf), Strategy => ProjectiveVariety,
+    (opts, F) -> if isProjective variety F then (
+        -- HH^0(F(>=0)) uses twistedGlobalSectionsModule and caches SaturationMap.
+        -- We want the target of the saturation map gamma: M -> Gamma_(d >= 0)(X, F(d)),
+        -- so we first check if SaturationMap is cached, and if not we call HH^0(F(>=0))
+        if not F.cache.?SaturationMap then HH^0(F(>=0), Strategy => Default);
+        gamma := sheaf(F.variety, F.cache.SaturationMap);
+        G := target gamma; -- G = HH^0(F(>=0))
+        G.cache.pruningMap = gamma;
+        G)
+    )
 
 addHook((minimalPresentation, CoherentSheaf), Strategy => zero,
     (opts, F) -> if isProjective variety F and hilbertPolynomial F == 0 then (

@@ -252,9 +252,9 @@ ExtLongExactSequence(CoherentSheaf, SheafMap, SheafMap) := Matrix => opts -> (F,
     -- in the first case the spectral sequence degenerates
     if p >= n-l then (
 	-- the "regularity" between n-l and p indices
-	a1 := max apply(n - l1 .. p1, j -> (max degrees P1_j)#0 - j);
-	a2 := max apply(n - l2 .. p2, j -> (max degrees P2_j)#0 - j);
-	a3 := max apply(n - l3 .. p3, j -> (max degrees P3_j)#0 - j);
+	a1 := partialRegularity(P1, n - l1, p1);
+	a2 := partialRegularity(P2, n - l2, p2);
+	a3 := partialRegularity(P3, n - l3, p3);
 	r := max(a1, a2, a3) - e - hi + 1;
         --need to truncate M in a way related to invariants of ker f
         --probably just add in l3, P3, etc., take max as above

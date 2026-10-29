@@ -22,6 +22,10 @@ commonMinimum = (C, L) -> (
     inds := positions(entries lift(B, R), v -> isMember(v, A));
     P := polyhedronFromHData(B^inds, b^inds);
     first entries transpose sub(vertices P, R)) -- <5% of time
+-- Maximum of deg(generator of P_j) - j for a <= j <= b.
+-- This is the part of the regularity bound used to truncate the first argument of Ext.
+partialRegularity = (P, a, b) ->
+    max apply(a .. b, j -> (max degrees P_j)#0 - j)
 
 -- given a graded map, truncate only the source
 -- and return the inclusion composed with the map
@@ -633,8 +637,8 @@ Ext(ZZ, CoherentSheaf, SheafMap) := Matrix => opts -> (m, F, f) -> (
     -- in the first case the spectral sequence degenerates
     if p >= n-l then (
 	-- the "regularity" between n-l and p indices
-	a1 := max apply(n - l1 .. p1, j -> (max degrees P1_j)#0 - j);
-	a2 := max apply(n - l2 .. p2, j -> (max degrees P2_j)#0 - j);
+	a1 := partialRegularity(P1, n - l1, p1);
+	a2 := partialRegularity(P2, n - l2, p2);
 	r := max(a1, a2) - e - m + 1;
 	M = truncate(r, M));
     part(0, Ext^m(M, matrix f, opts)))

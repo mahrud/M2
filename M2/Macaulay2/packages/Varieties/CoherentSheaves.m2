@@ -600,10 +600,6 @@ toString   SumOfTwists := toString @@ expression
 -----------------------------------------------------------------------------
 -- cotangentSheaf, tangentSheaf, and canonicalSheaf
 -----------------------------------------------------------------------------
--- TODO: this might be relevant for weighted projective spaces, see c564ec04
--- weightedVars = S -> (
---      map(S^1, S^-(degrees S), {apply(generators S, flatten degrees S, times)})
---      )
 
 -- TODO: make this a ScriptedFunctor so cotangentSheaf_X^2(2) computes \Omega_X^2(2)
 --- TODO: remove by M2 1.27

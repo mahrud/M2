@@ -27,6 +27,17 @@ commonMinimum = (C, L) -> (
 partialRegularity = (P, a, b) ->
     max apply(a .. b, j -> (max degrees P_j)#0 - j)
 
+-- P is a list of ambient resolutions and L the corresponding capped dimensions.
+-- Return the truncation degree for Ext^m, or null when no truncation is needed.
+extTruncationBound = (P, L, m) -> (
+    n := dim ring first P - 1;
+    p := apply(P, length);
+    -- If max p < n - max L, the spectral sequence degenerates without truncation.
+    if max p < n - max L then null else (
+        -- Use the partial regularity of each resolution between n - L_i and p_i.
+        a := max apply(#P, i -> partialRegularity(P#i, n - L#i, p#i));
+        a - m + 1))
+
 -- given a graded map, truncate only the source
 -- and return the inclusion composed with the map
 subtruncate = { MinimalGenerators => false } >> opts -> (degs, f) -> truncate(, degs, f, opts)
@@ -623,24 +634,13 @@ Ext(ZZ, CoherentSheaf, SheafMap) := Matrix => opts -> (m, F, f) -> (
     R := ring M;
     if not isAffineRing R
     then error "expected sheaves on a variety over a field";
-    l := max(
-	l1 := min(dim N1, m),
-	l2 := min(dim N2, m));
+    L := apply({N1, N2}, N -> min(dim N, m));
     -- TODO: confirm that these length limits are correct
     S := ring presentation R;
     P1 := resolution(liftModule N1, LengthLimit => dim S);
     P2 := resolution(liftModule N2, LengthLimit => dim S);
-    p := max(
-	p1 := length P1,
-	p2 := length P2);
-    n := dim ring P1 - 1;
-    -- in the first case the spectral sequence degenerates
-    if p >= n-l then (
-	-- the "regularity" between n-l and p indices
-	a1 := partialRegularity(P1, n - l1, p1);
-	a2 := partialRegularity(P2, n - l2, p2);
-	r := max(a1, a2) - e - m + 1;
-	M = truncate(r, M));
+    r := extTruncationBound({P1, P2}, L, m);
+    if r =!= null then M = truncate(r - e, M, MinimalGenerators => false);
     part(0, Ext^m(M, matrix f, opts)))
 
 -----------------------------------------------------------------------------

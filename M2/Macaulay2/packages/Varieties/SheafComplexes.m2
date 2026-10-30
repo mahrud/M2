@@ -237,28 +237,13 @@ ExtLongExactSequence(CoherentSheaf, SheafMap, SheafMap) := Matrix => opts -> (F,
     N3 := module source g;
     if not isAffineRing ring M
     then error "expected sheaves on a variety over a field";
-    l := max(
-	l1 := min(dim N1, max(hi, 0)),
-	l2 := min(dim N2, max(hi, 0)),
-	l3 := min(dim N3, max(hi, 0)));
+    L := apply({N1, N2, N3}, N -> min(dim N, max(hi, 0)));
     P1 := resolution liftModule N1;
     P2 := resolution liftModule N2;
     P3 := resolution liftModule N3;
-    p := max(
-	p1 := length P1,
-	p2 := length P2,
-	p3 := length P3);
-    n := dim ring P1 - 1;
-    -- in the first case the spectral sequence degenerates
-    if p >= n-l then (
-	-- the "regularity" between n-l and p indices
-	a1 := partialRegularity(P1, n - l1, p1);
-	a2 := partialRegularity(P2, n - l2, p2);
-	a3 := partialRegularity(P3, n - l3, p3);
-	r := max(a1, a2, a3) - e - hi + 1;
-        --need to truncate M in a way related to invariants of ker f
-        --probably just add in l3, P3, etc., take max as above
-	M = truncate(r, M, MinimalGenerators => false));
+    -- The bound includes N3 = ker f so that the same truncation works for the exact sequence.
+    r := extTruncationBound({P1, P2, P3}, L, hi);
+    if r =!= null then M = truncate(r - e, M, MinimalGenerators => false);
     -- TODO: can we truncate at the regularity of homology(f,g) instead?
     reg := 1 + max(regularity coker matrix f, regularity ker matrix g);
     -- TODO: verify the Base of the complex

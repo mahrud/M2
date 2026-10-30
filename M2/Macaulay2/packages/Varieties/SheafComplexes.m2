@@ -481,12 +481,7 @@ hh(ZZ, SumOfTwistsComplex) := Sequence => opts -> (cohodeg, sumoftwists) -> (
 	    topdeg = - first min exponents value numerator negativeseries)
 	else ( -- Here Ext^(cohodeg) is unbounded in both directions.
 	    topdeg = infinity;
-	    negpart := truncateSeries(0, hft, rightpart);
-	    -- The part of "rightpart" of degree < 0 in T, a Laurent polynomial.
-	    pospart := truncateSeries(1, hft, leftpart);
-	    -- The part of "leftpart" of degree <= 0 in U, a Laurent polynomial.
-	    positiveseries = add(rightpart, -negpart + substitute(pospart, U => T^(-1))); -- A Divide of degree >=0 in T.
-	    negativeseries = add(leftpart, -pospart + substitute(negpart, T => U^(-1))))); -- A Divide of degree >0 in U (meaning T^(-1)).
+	    (positiveseries, negativeseries) = splitLaurentSeries(rightpart, leftpart, hft)));
         ("The following is correct in all degrees. Bottom degree:", bottomdeg, "top degree:", topdeg, "cohomology as a series in T:",
 	positiveseries, "plus cohomology as a series in U = T^(-1):", negativeseries))
 

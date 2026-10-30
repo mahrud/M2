@@ -371,6 +371,17 @@ inverseDegreesRing = A -> newRing(A,
     MonomialOrder => {MonomialSize => 32, Weights => {-1}, GroupLex => 1, Position => Up},
     Inverses => true)
 
+-- Write f(T) + g(U), where U represents T^(-1), as two nonoverlapping series:
+-- the first in T-degrees >= 0, the second in U-degrees > 0.
+-- Both inputs are rational Hilbert series, with heft h for their degree variables.
+splitLaurentSeries = (f, g, h) -> (
+    T := (ring value numerator f)_0;
+    U := (ring value numerator g)_0;
+    f0 := truncateSeries(0, h, f); -- The part of f in T-degrees < 0.
+    g0 := truncateSeries(1, h, g); -- The part of g in U-degrees <= 0.
+    (add(f, -f0 + substitute(g0, U => T^(-1))),
+     add(g, -g0 + substitute(f0, T => U^(-1)))))
+
 -- Compute the top degree of a series in T and T^{-1}. The input is positiveseries (a "Divide" in a variable T)
 -- and negativeseries (a "Divide" in a variable U, viewed as T^(-1)). It is assumed that all terms of negativeseries
 -- have degree (in terms of T) below the degree of all terms of positiveseries. The output
@@ -459,16 +470,10 @@ hh(ZZ, SumOfTwists) := Sequence => opts -> (cohodeg, sumoftwists) -> (
 	    -- We will return the output as a rational function in T (of degree >=0 as a series in T) plus a Laurent polynomial in U = T^(-1)
 	    -- (of degree >0 as a series in U, hence of degree <0 as a series in T).
 	    hilb1 = mult(hilbertSeries(E, Reduce => true), T^(opts.Degree));
-	    pospart1 := hilbertSeries(E, Order => 1 - opts.Degree) * T^(opts.Degree); -- This is a Laurent polynomial (not series)
-	    -- in degrees <= 0, but we'll change T to T^{-1}; hence the name "pospart1".
-	    negpart1 := add(hilb1, -pospart1); -- This is a "Divide", the part of hilb1 in T-degree > 0.
 	    -- We arranged that HH^0_m(M) = M_tors is zero, so we don't need to subtract off a contribution from Ext^n(M,w),
 	    -- the graded dual of HH^0_m(M).
-	    pospart10 := substitute(pospart1, T => T^(-1)); -- A polynomial in T.
-	    negpart10 := substitute(negpart1, T => U); -- A "Divide" in U, of U-degree >= 1 as a series.
-	    negpartM := hilbertSeries(M, Order => opts.Degree) * T^(-opts.Degree); -- The part of hilbM of T-degree < 0.
-	    positiveseries = add(hilbM, -negpartM + pospart10);
-	    negativeseries = add(negpart10, substitute(negpartM, T => U^(-1)));
+	    (positiveseries, negativeseries) = splitLaurentSeries(
+	        hilbM, substitute(hilb1, T => U), heft ring M);
 	    topdeg = topDegree(positiveseries, negativeseries);
 	    bottomdeg = -topDegree(negativeseries, positiveseries) -- This works even if these degrees are infinity or -infinity.
 	    )

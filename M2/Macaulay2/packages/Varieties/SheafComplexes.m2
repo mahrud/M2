@@ -15,14 +15,18 @@ export {
 -- Local utilities
 -----------------------------------------------------------------------------
 
+-- Apply f to terms and g to differentials, preserving the degrees of complexes with zero differential.
+applyFunctor = (f, g, C) -> (
+    (lo, hi) := concentration C;
+    if C.dd == 0
+    then complex(for i from lo to hi list f(C_i), Base => lo)
+    else complex applyValues(C.dd.map, g))
+
 -- pushforward the complex to PP^n via S/I <-- S
 -- TODO: move to Complexes?
 liftComplex = C -> C.cache#"liftComplex" ??= (
     if instance(ring C, PolynomialRing) then return C;
-    (lo, hi) := C.concentration;
-    if lo === hi
-    then complex(liftModule C_lo, Base => lo)
-    else complex applyValues(C.dd.map, liftMorphism))
+    applyFunctor(liftModule, liftMorphism, C))
 
 clearHom = (M, N) -> (
     H := youngest(M.cache.cache, N.cache.cache);
@@ -46,10 +50,7 @@ complex CoherentSheaf := Complex => { Base => 0 } >> opts -> F -> (
 
 tensor(CoherentSheaf, Complex) := Complex => {} >> opts -> (F, C) -> (
     if not isSheafComplex C then error "expected to tensor with a complex of sheaves";
-    (lo, hi) := concentration C;
-    if C.dd == 0
-    then complex(for i from lo to hi list tensor(F, C_i, opts), Base => lo)
-    else complex applyValues(C.dd.map, f -> tensor(id_F, f, opts)))
+    applyFunctor(M -> tensor(F, M, opts), f -> tensor(id_F, f, opts), C))
 
 tensor(Complex, CoherentSheaf) := Complex => {} >> opts -> (C, F) -> tensor(F, C, opts)
 
@@ -66,10 +67,7 @@ variety Complex := C -> variety C_(C.concentration#0)
 sheaf Complex := Complex^~ := Complex =>  C  -> sheaf(variety ring C, C)
 sheaf(Variety, Complex) := Complex => (X, C) -> C.cache.sheaf ??= (
     if isSheafComplex C then return C;
-    (lo, hi) := C.concentration;
-    D := if C.dd == 0
-    then complex(for i from lo to hi list sheaf_X C_i, Base => lo)
-    else complex applyValues(C.dd.map, sheaf_X);
+    D := applyFunctor(sheaf_X, sheaf_X, C);
     D.cache.module = C;
     D)
 
@@ -125,11 +123,8 @@ module ComplexMap := ComplexMap => phi -> phi.cache.module ??= (
     sphi.cache.sheaf = phi;
     sphi)
 
-Complex(ZZ) := Complex(Sequence) := Complex List := Complex => (C, a) -> (
-    (lo, hi) := C.concentration;
-    if C.dd == 0
-    then complex(for i from lo to hi list C_i(a), Base => lo)
-    else complex applyValues(C.dd.map, f -> f(a)))
+Complex(ZZ) := Complex List := Complex Sequence := Complex => (C, a) ->
+    applyFunctor(M -> M(a), f -> f(a), C)
 
 isFree Complex := Boolean => C -> all(values C.module,
     -- TODO: in the sheafy case, should we check the differentials, too?
@@ -665,10 +660,8 @@ Ext(ZZ, CoherentSheaf, Complex) := Complex => opts -> (m, C, D) -> (
     if not isAffineRing R
     then error "expected sheaves on a variety over a field";
     M = truncateForRHom(M, N, 0, m);
-    (loD, hiD) := concentration D;
-    if loD === hiD
-    then complex(part(z, Ext^m(M, module D_loD, opts)), Base => loD)
-    else complex applyValues(D.dd.map, f -> part(z, Ext^m(M, matrix f, opts))))
+    applyFunctor(F -> part(z, Ext^m(M, module F, opts)),
+        f -> part(z, Ext^m(M, matrix f, opts)), D))
 
 -- The following would be faster than the current function. It is omitted for now, because
 -- it is not obviously functorial. But it could be combined with functorial constructions,

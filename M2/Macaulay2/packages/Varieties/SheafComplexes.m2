@@ -147,13 +147,10 @@ sheafHom(Complex, Complex) := Complex => opts -> (C,D) -> (
     modules := hashTable for i from loD-hiC to hiD-loC list i => (
         directSum for j from loC to hiC list {j,j+i} => sheafHom(C_j, D_(j+i), opts)
         );
-    if loC === hiC and loD === hiD then (
-        result := complex(modules#(loD-hiC), Base => loD-loC);
-        result.cache.homomorphism = (C,D); -- source first, then target        
-        Y.cache#(sheafHom,C,D) = result;
-        return result;
-        );
-    maps := hashTable for i from loD-hiC+1 to hiD-loC list i => (
+    Y.cache#(sheafHom, C, D) =
+    result := if loC === hiC and loD === hiD
+    then complex(modules#(loD-hiC), Base => loD-loC)
+    else complex hashTable for i from loD-hiC+1 to hiD-loC list i => (
         map(modules#(i-1),
             modules#i,
             matrix table(
@@ -167,14 +164,8 @@ sheafHom(Complex, Complex) := Complex => opts -> (C,D) -> (
                         else if k-j === { -1,0 } then sheafHom(dd^C_(j#0), D_(k#1), opts)
                         else 0);
 		    m))));
-    -- TODO: switch to complex applyValues
-    result = complex maps;
     result.cache.homomorphism = (C,D); -- source first, then target
-    Y.cache#(sheafHom,C,D) = result;
-    result
-    )
-
-
+    result)
 
 sheafHom(CoherentSheaf, Complex) := Complex => opts -> (M,C) -> sheafHom(complex M, C, opts)
 sheafHom(Complex, CoherentSheaf) := Complex => opts -> (C,M) -> sheafHom(C, complex M, opts)

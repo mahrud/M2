@@ -560,12 +560,25 @@ addHook((HH, ZZ, ProjectiveVariety, SumOfTwists), Strategy => Default,
 
 -----------------------------------------------------------------------------
 
--- Maximum generator degrees of F_k and F_(k-1), given the Betti table B of F.
--- The maximum is -infinity for a zero term.
-bettiDegrees = (B, k) -> (
-    K := select(keys B, a -> B#a != 0);
-    toSequence apply({k, k-1}, j ->
-        max apply(select(K, (i,d,h) -> i == j), (i,d,h) -> h)))
+extensionBounds = (T, k, w, b) -> (
+    -- Let D be a graded module or complex over a positively graded polynomial ring S in n variables over a field.
+    -- The goal is to determine the degrees for which the comparison Ext^p_S(B, D) -> HH^p(Proj S, D~(*)) is correct
+    -- for a homogeneous ideal B containing a power of the irrelevant ideal and concentrated in degrees >= e.
+    -- Let F be a minimal free resolution of D and a0 and a1 be the maximum twists in terms F_(n-p) and F_(n-p-1).
+    -- T is the Betti table of F, k = n-p, w = sum of the weights, and b is the requested degree lower bound.
+    K := keys T;
+    -- a zero resolution term has maximum generator degree -infinity.
+    (a0, a1) := toSequence apply({k, k-1}, j ->
+        max apply(select(K, (i,d,h) -> i == j), (i,d,h) -> h));
+    a := max(a0, a1);
+    e := a + 1 - w - b;
+    -- for e <= 0 the ideal is the whole ring, improving the isomorphism bound by e.
+    b0 := b + min(e, 0);
+    -- a zero second term gives surjectivity in all degrees.
+    b1 := if a1 === -infinity then -infinity else b0 - (a - a1);
+    -- the comparison is an isomorphism in degrees >= b0 and surjective in degrees >= b1
+    -- if the ideal used is concentrated in degrees >= e = a+1-w-b.
+    (b0, b1, e))
 
 -- HH^p(F(>=b), Strategy => Ext)
 --
@@ -598,26 +611,14 @@ cohomologyByExtensions = (opts, p, X, F, bound) -> (
     n := numgens S; -- 1 + dim Proj S
     w := first sum degs;
     -- TODO: do we need more than poincare N0?
-    bettitable := betti freeResolution(N0, LengthLimit => n - p);
-    -- The Betti numbers of the minimal free resolution
-    -- ... -> F_1 -> F_0 -> N0 -> 0, correct up to F_{n-p}.
-    -- The maximum degrees of generators of F_{n-p} and F_{n-p-1}.
-    (maxdeg0, maxdeg1) := bettiDegrees(bettitable, n-p);
-    maxdeg := max(maxdeg0, maxdeg1); -- The maximum degree of a generator of F_{n-p} or F_{n-p-1}.
-    -- It is -infinity if those two free modules are zero.
-    -- Then the map Ext^c_S(Bp,N0)_a -> HH^c(X, F(a)) is an isomorphism for all a >= bound, for any homogeneous ideal Bp in S that lives
-    -- in degrees > maxdeg - w - bound and that contains a power of the irrelevant ideal. So, define j by:
-    -- maxdeg+1-w-bound;
-    -- Previous versions took j to be reg_{Symonds}(N0) + 1 - p - bound = reg_{Macaulay2}(N0) - w + n + 1 - p - bound,
-    -- which gave a weaker result.
-    -- Also, for this choice of j and hence Bp, the map from Ext^c to HH^c is surjective
-    -- in degrees a >= bound - (maxdeg-maxdeg1). That adds information if maxdeg1 < maxdeg0.
-    -- Finally, if p = 0, then (because N is m-torsion-free) the map from Ext^c to HH^c is injective in all degrees.
-    -- So, in this case, we can instead take j = maxdeg1+1-w-bound,
-    -- and then the map is surjective (hence an isomorphism) in degrees >= bound.
-    j := if p == 0
-    then maxdeg1 + 1 - w - bound
-    else maxdeg  + 1 - w - bound;
+    C := freeResolution(N0, LengthLimit => n - p);
+    -- Previous versions used a weaker
+    -- j = reg_{Symonds}(N0)           + 1 - p - bound
+    --   = reg_{Macaulay2}(N0) - w + n + 1 - p - bound.
+    -- For p = 0, N0 has no irrelevant torsion, so depth N0 >= 1 and C_n = 0.
+    -- Thus extensionBounds uses only the generator degree in C_(n-1).
+    -- The comparison is injective in all degrees, so surjectivity also gives an isomorphism.
+    (b0, b1, j) := extensionBounds(betti C, n-p, w, bound);
     --
     if p == 0 then (
         F.cache.TorsionFree = M.cache.TorsionFree;
@@ -625,9 +626,7 @@ cohomologyByExtensions = (opts, p, X, F, bound) -> (
         F.cache.SaturationMap = quot;
         F.cache.SaturatedLift = N0);
     output := null;
-    -- We need a homogeneous S-ideal Bp which is concentrated in degrees at least j
-    -- and that contains a power of the irrelevant ideal (x_0,...,x_(n-1)).
-    -- The following seems like the best choice for efficiency:
+    -- Construct the ideal required by extensionBounds using powers of the variables.
     H := if j <= 0
     -- take Bp = S, which gives the following results
     then if p == 0 then N else R^0
@@ -653,30 +652,12 @@ cohomologyByExtensions = (opts, p, X, F, bound) -> (
 	    );
 	output
 	);
-    -- For c = p > 0, the map from the output module to HH^c(X,F(*)) is an isomorphism in degrees >= bound+min(j,0)
-    -- and surjective in degrees >= bound-(maxdeg-maxdeg1)+min(j,0). Moreover, when p > 0 and j <= 0,
-    -- the output module is 0, and so surjectivity implies isomorphism in that case.
-    -- For p = 0, the map from the output module to HH^0(X,F(*)) is always injective, and it is surjective
-    -- (hence an isomorphism) in degrees >= bound+min(j,0).
-    -- We draw the following conclusions.
-    --
-    -- output = truncate(bound, output);
-    -- One might prefer to truncate at bound. As it is, we output a module that is only known
-    -- to be correct in degrees at least bound. But this seems OK, especially since we print an explanation.
-    -- Truncating can be slow.
-    --
-    -- the confidence degrees (b0, b1) indicates that H maps to HH^p(X, F(*))
-    -- isomorphically in degrees >= b0 and surjectively in degrees >= b1.
-    H.cache.interval = (
-	if j === -infinity or (p > 0 and j <= 0 and maxdeg1 === -infinity)
-	then ({-infinity}, {-infinity})
-	else (
-	    if maxdeg1 >= maxdeg0 or p == 0
-	    then ({bound + min(j,0)}, {bound + min(j,0)})
-	    else ( -- Now we in particular have p > 0.
-		if maxdeg1 === -infinity
-		then ({bound + min(j,0)}, {-infinity})
-		else ({bound + min(j,0)}, {bound - (maxdeg - maxdeg1) + min(j,0)}))));
+    -- Do not truncate at bound: truncating can be slow.
+    -- Store the comparison bounds from extensionBounds, with the following improvement.
+    -- If the positive-degree output is zero and surjective in all degrees,
+    -- it is also an isomorphism in all degrees.
+    if p > 0 and j <= 0 and b1 === -infinity then b0 = b1;
+    H.cache.interval = ({b0}, {b1});
     H)
 
 -- HH^p(X, F)
@@ -873,41 +854,17 @@ sheafExt(ZZ, CoherentSheaf, CoherentSheaf) := CoherentSheaf => options Ext.argum
 -- See documentation of Ext^ZZ(CoherentSheaf,CoherentSheaf) for examples.
 -----------------------------------------------------------------------------
 
--- Given an integer p, a complex D = Hom(res M, N), where M and N are torsion-free
--- graded modules over a graded ring R = S/I representing sheaves on X = Proj R,
--- and a bound b, return an integer e (or -infinity) such that:
---   if B is any ideal in the polynomial ring S such that B contains S in
---   sufficiently high degrees and B is in graded degree >= e, then the map
---    Ext^p_S(B, D)_(>=b) -> HH^p(X, D~(>=b)) is an isomorphism.
---
--- The function returns a sequence (b0, b1, e), meaning that the output
--- of HH^p(X, D^~(>=b)) (using the number e) will be a module that maps isomorphically
--- to HH^p(X, D^~(*)) in degrees >= b0 and surjectively in degrees >= b1.
+-- For D = Hom(res M, N), with M and N torsion-free graded modules over R = S/I,
+-- compute the Betti table needed by extensionBounds over S.
+-- See its comments for the meaning of the returned (b0, b1, e).
 degreeBound = (p, D, bound) -> (
     D' := liftComplex D; -- pushforward of the complex to the polynomial ring S
     S := assertWeightedZZGraded ring D';
     n := numgens S; -- 1 + dim Proj S
     w := first sum degrees S;
     -- TODO: can we use the poincare polynomial of the terms somehow?
-    bettitable := betti freeResolution(D', LengthLimit => n - p - min D');
-    -- The Betti numbers of the minimal free resolution
-    -- ... -> F_(1 + min D') -> F_(min D') -> 0 of D' over S, correct up to F_{n-p}.
-    -- The maximum degrees of generators of F_{n-p} and F_{n-p-1}.
-    (maxdeg0, maxdeg1) := bettiDegrees(bettitable, n-p);
-    maxdeg := max(maxdeg0, maxdeg1); -- The maximum degree of a generator of F_{n-p} or F_{n-p-1}.
-    -- It is -infinity if those two free modules are zero.
-    -- Then the map Ext^c_S(B, D')_a -> HH^c(X, D~(a))
-    -- is an isomorphism for all a >= bound, for any homogeneous ideal B in S that lives
-    -- in degrees > maxdeg - w - bound and that contains a power of the irrelevant ideal.
-    -- So we define e = maxdeg + 1 - w - bound.
-    -- Also, for this choice of e and hence Bp, the map from Ext^c to HH^c is surjective
-    -- in degrees >= bound - (maxdeg - maxdeg1). That adds information if maxdeg1 < maxdeg0.
-    --
-    e := maxdeg + 1 - w - bound;
-    b0 := bound + min(e, 0);
-    b1 := if maxdeg1 === -infinity then -infinity
-        else b0 - (maxdeg - maxdeg1);
-    (b0, b1, e))
+    F := freeResolution(D', LengthLimit => n - p - min D');
+    extensionBounds(betti F, n-p, w, bound))
 
 protect ExtensionBasis
 protect TruncateDegree

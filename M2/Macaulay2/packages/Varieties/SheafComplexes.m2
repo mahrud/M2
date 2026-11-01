@@ -432,43 +432,15 @@ hh(ZZ, SumOfTwistsComplex) := Sequence => opts -> (cohodeg, sumoftwists) -> (
     B := inverseDegreesRing A;
     U := B_0;
     -- Thus B is a ring of the form "ZZ[U]" (meaning Z[U,U^(-1)]). We think of U as meaning T^(-1).
-    rightpart := hilbertSeries(H, Reduce => true);
+    rightpart := hilbertSeries H;
     denom := denominator hilbertSeries S;
-    leftpart := substitute(reduceHilbert Divide{-poincare I + poincare E - poincare J, denom}, T => U);
-    -- The output is the sum of rightpart as a Laurent series in T and leftpart as a Laurent series in U, meaning T^(-1).
-    -- We look for a neat way to describe this output, since it is a series in T that may be infinite to the left and the right.
-    bottomdeg := 0;
-    topdeg := 0;
-    positiveseries := 0;
-    negativeseries := 0;
-    hilb1 := 0; hilb0 := 0;
-    if value denominator leftpart == 1 then ( -- Here Ext^cohodeg(X,C(*)) is bounded below.
-	-- In this case, we will return the output as a rational function in T.
-	hilb10 := substitute(value numerator leftpart, U => T^(-1));
-	-- This is a Laurent polynomial in ZZ[T] = Z[T, T^(-1)].
-	positiveseries = add(rightpart, hilb10);
-	negativeseries = 0;
-	if value numerator positiveseries == 0 then (  -- In this case, Ext^cohodeg(X,C(*)) = 0.
-	    topdeg = -infinity;
-	    bottomdeg = infinity;
-	    positiveseries = 0)
-	else ( -- Here Ext^(cohodeg)(X,C(*)) is bounded below and not zero.
-	    bottomdeg = first min exponents value numerator positiveseries; -- This gives the bottom degree of the output.
-	    if value denominator positiveseries == 1 then topdeg = first max exponents value numerator positiveseries
-	    else topdeg = infinity))
-    else ( -- Here Ext^(cohodeg)(X,C(*)) is not bounded below.
-	bottomdeg = -infinity;
-	if value denominator rightpart == 1 then ( -- Here Ext^(cohodeg) is bounded above but not below.
-	    -- In this case, we will return the output as a rational function in U, meaning T^(-1).
-	    hilb10 = substitute(value numerator rightpart, T => U^(-1));
-	    -- This is a Laurent polynomial in ZZ[U] = Z[U, U^(-1)].
-	    negativeseries = add(leftpart, hilb10);
-	    positiveseries = 0;
-	    topdeg = - first min exponents value numerator negativeseries)
-	else ( -- Here Ext^(cohodeg) is unbounded in both directions.
-	    topdeg = infinity;
-	    (positiveseries, negativeseries) = splitLaurentSeries(rightpart, leftpart, hft)));
-        ("The following is correct in all degrees. Bottom degree:", bottomdeg, "top degree:", topdeg, "cohomology as a series in T:",
+    leftpart := substitute(Divide{-poincare I + poincare E - poincare J, denom}, T => U);
+    -- The local-duality formula gives the sum of rightpart as a series in T
+    -- and leftpart as a series in U = T^(-1). Cancel within each series before
+    -- determining the bounds and separating the two contributions.
+    (bottomdeg, topdeg, positiveseries, negativeseries) :=
+        decomposeLaurentSeries(rightpart, leftpart, hft);
+    ("The following is correct in all degrees. Bottom degree:", bottomdeg, "top degree:", topdeg, "cohomology as a series in T:",
 	positiveseries, "plus cohomology as a series in U = T^(-1):", negativeseries))
 
 

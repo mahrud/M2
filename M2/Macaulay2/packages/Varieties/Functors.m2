@@ -382,27 +382,36 @@ splitLaurentSeries = (f, g, h) -> (
     (add(f, -f0 + substitute(g0, U => T^(-1))),
      add(g, -g0 + substitute(f0, T => U^(-1)))))
 
--- Compute the top degree of a series in T and T^{-1}. The input is positiveseries (a "Divide" in a variable T)
--- and negativeseries (a "Divide" in a variable U, viewed as T^(-1)). It is assumed that all terms of negativeseries
--- have degree (in terms of T) below the degree of all terms of positiveseries. The output
--- could be infinity (if positiveseries is not a polynomial in T) or -infinity (if both inputs are 0).
-topDegree = (positiveseries, negativeseries) -> (
-    posseries := reduceHilbert positiveseries;
-    negseries := reduceHilbert negativeseries; -- We simplify the input functions, so we can see whether they are polynomials.
-    A := ring numerator negseries;
-    U := A_0;
-    num := 0;
-    if value(denominator(posseries)) != 1 then infinity
-    else (  -- Here posseries is a polynomial in T.
-	num = numerator(posseries);
-	if num != 0 then (degree(num))_0
-	else ( -- Here posseries is 0.
-	    num = numerator(negseries);
-	    if num != 0 then (degree(substitute(num, U => U^(-1))))_0
-	    else -infinity -- Here both inputs are zero.
-	    )
-	)
-    )
+-- Decompose f(T) + g(U), where U represents T^(-1), and return
+-- (bottom degree, top degree, series in T, series in U).
+-- Reduce each Hilbert series separately before checking for finite support.
+-- Never combine two infinite series by substituting U = T^(-1): their expansions
+-- are in opposite directions, even when the resulting rational functions cancel.
+decomposeLaurentSeries = (f, g, h) -> (
+    f = reduceHilbert f;
+    g = reduceHilbert g;
+    T := (ring value numerator f)_0;
+    U := (ring value numerator g)_0;
+    if value denominator g == 1 then (
+        -- The negative tail is finite, so transfer it into the series in T.
+        f = add(f, substitute(value numerator g, U => T^(-1)));
+        p := value numerator f;
+        if p == 0 then return (infinity, -infinity, 0, 0);
+        -- The denominator has constant term 1, so the lowest degree is that of p.
+        lo := first min exponents p;
+        -- Adding a Laurent polynomial cannot cancel an infinite positive tail.
+        hi := if value denominator f == 1 then first max exponents p else infinity;
+        (lo, hi, f, 0))
+    else if value denominator f == 1 then (
+        -- The positive tail is finite; the sum is a series in U, unbounded below in T.
+        g = add(g, substitute(value numerator f, T => U^(-1)));
+        hi = -first min exponents value numerator g;
+        (-infinity, hi, 0, g))
+    else (
+        -- Neither infinite tail can be cancelled by the other contribution,
+        -- which is bounded in that direction. Separate their finite overlap at degree 0.
+        (f, g) = splitLaurentSeries(f, g, h);
+        (-infinity, infinity, f, g)))
 
 
 -- This function (usually called as hh^i(F(*)))
@@ -440,68 +449,16 @@ hh(ZZ, SumOfTwists) := Sequence => opts -> (cohodeg, sumoftwists) -> (
     B := inverseDegreesRing A;
     U := B_0;
     -- Thus B is a ring of the form "ZZ[U]" (meaning Z[U,U^(-1)]). We think of U as meaning T^(-1).
-    bottomdeg := 0;
-    topdeg := 0;
-    positiveseries := 0;
-    negativeseries := 0;
-    hilb1 := 0; hilb0 := 0;
-    poincare E; -- This caches the Poincare polynomial of E = Ext^(n-1-cohodeg)(M, w),
-    -- automatically used by hilbertSeries in what follows.
-    if cohodeg == 0 then (
-	hilbM := mult(hilbertSeries(M, Reduce => true), T^(-opts.Degree)); -- This is a "Divide".
-	if dim E <= 0 then ( -- Here HH^1_m(M) has finite length, and so (equivalently) HH^0(X,F(*)) is bounded below.
-	    -- In this case, we will return the output as a rational function in T.
-	    hilb1 = T^(opts.Degree) * value numerator hilbertSeries(E, Reduce => true); -- The graded dual of this is local cohomology HH^1_m(M),
-	    -- which has finite length in the case at hand. So its Hilbert series is a Laurent polynomial.
-	    -- We arranged that HH^0_m(M) = M_tors is zero; so we don't need to subtract off the Hilbert series of Ext^n(M, w),
-	    -- the graded dual of HH^0_m(M).
-	    hilb10 := substitute(hilb1, T => T^(-1)); -- This is a Laurent polynomial in ZZ[T] = Z[T, T^(-1)].
-	    positiveseries = add(hilbM, hilb10);
-	    negativeseries = 0;
-	    if value numerator positiveseries == 0 then (  -- In this case, HH^0(X,M(*)) = 0.
-		topdeg = -infinity;
-		bottomdeg = infinity)
-	    else (
-		topdeg = infinity;
-		bottomdeg = first min exponents value numerator positiveseries -- This gives the bottom degree of the output, positiveseries.
-		)
-	    )
-	else ( -- Here E is not bounded above, and so HH^0(X, F(*)) is not bounded below.
-	    -- We will return the output as a rational function in T (of degree >=0 as a series in T) plus a Laurent polynomial in U = T^(-1)
-	    -- (of degree >0 as a series in U, hence of degree <0 as a series in T).
-	    hilb1 = mult(hilbertSeries(E, Reduce => true), T^(opts.Degree));
-	    -- We arranged that HH^0_m(M) = M_tors is zero, so we don't need to subtract off a contribution from Ext^n(M,w),
-	    -- the graded dual of HH^0_m(M).
-	    (positiveseries, negativeseries) = splitLaurentSeries(
-	        hilbM, substitute(hilb1, T => U), heft ring M);
-	    topdeg = topDegree(positiveseries, negativeseries);
-	    bottomdeg = -topDegree(negativeseries, positiveseries) -- This works even if these degrees are infinity or -infinity.
-	    )
-	)
-    else (  -- Here we are computing cohomology in some degree > 0.
-	hilb1 = mult(hilbertSeries(E, Reduce => true), T^(opts.Degree)); -- Here E = Ext^{n-1-cohodeg)(M,w).
-	-- This is a bounded below series in T. It remains to replace T by U = T^(-1),
-	-- compute some properties, and give the output in the form we want. (If HH^cohodeg(X, F(*)) is bounded above and below,
-	-- we will write the output in terms of T.)
-	if value numerator hilb1 == 0 then (
-	    bottomdeg = infinity;
-	    topdeg = -infinity;
-	    positiveseries = 0;
-	    negativeseries = 0)
-	else (  -- Here the output is not zero.
-	    topdeg = -first min exponents value numerator hilb1; -- This is minus the bottom degree of the numerator,
-	    -- which is a Laurent polynomial in T.
-	    if value denominator hilb1 == 1 then (  -- In this case, HH^(cohodeg)(X, F(*)) is bounded above and below.
-		bottomdeg = -first degree value numerator hilb1;
-		positiveseries = substitute(hilb1, T => T^(-1));
-		negativeseries = 0)
-	    else (
-		bottomdeg = -infinity;
-		positiveseries = 0;
-		negativeseries = substitute(hilb1, T=>U)
-		)
-	    )
-	);
+    poincare E; -- Cache the Poincare polynomial for the Hilbert series below.
+    -- E = Ext^(n-1-cohodeg)(M, w) is the graded dual of HH_m^(cohodeg+1)(M).
+    -- In degree 0, HH^0(X, F(*)) also has the contribution M. Since M has no
+    -- m-torsion, we do not subtract the graded dual Ext^n(M, w) of HH_m^0(M).
+    -- For Degree => a, multiply the M-series by T^(-a) and the dual series by U^a.
+    f := if cohodeg == 0 then mult(hilbertSeries M, T^(-opts.Degree))
+        else Divide{0_A, Product{}};
+    g := substitute(mult(hilbertSeries E, T^(opts.Degree)), T => U);
+    (bottomdeg, topdeg, positiveseries, negativeseries) :=
+        decomposeLaurentSeries(f, g, heft ring M);
     ("The following is correct in all degrees. Bottom degree:", bottomdeg, "top degree:", topdeg, "cohomology as a series in T:",
 	positiveseries, "plus cohomology as a series in U = T^(-1):", negativeseries))
 

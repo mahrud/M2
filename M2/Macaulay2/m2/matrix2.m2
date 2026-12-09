@@ -164,9 +164,9 @@ complementOkay QuotientRing := R -> isField R or complementOkay ambient R
 
 complement = method()
 complement Matrix := Matrix => (f) -> (
-     if not isHomogeneous f then error "complement: expected homogeneous matrix";
-     if not isFreeModule source f or not isFreeModule target f then error "expected map between free modules";
      R := ring f;
+     if not isField R and not isHomogeneous f then error "complement: expected homogeneous matrix";
+     if not isFreeModule source f or not isFreeModule target f then error "expected map between free modules";
      if isField R then (
 	  h := transpose syz transpose f;
 	  id_(target h) // h)

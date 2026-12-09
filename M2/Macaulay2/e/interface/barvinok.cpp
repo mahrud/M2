@@ -9,6 +9,7 @@
 #  include <M2/math-include.h>
 
 #  include "debug.hpp"
+#  include "interrupted.hpp"
 #  include "newdelete.hpp"
 #  include "interface/matrix.h"
 #  include "matrices/matrix-con.hpp"
@@ -16,6 +17,22 @@
 #  include "rings/ringelem.hpp"
 
 #  include <memory>
+#  include <fstream>
+#  include <thread>
+#  include <chrono>
+#  include <cstring>
+#  include <climits>
+#  include <cerrno>
+#  include <cstdlib>
+#  include <fcntl.h>
+#  include <spawn.h>
+#  include <signal.h>
+#  include <sys/wait.h>
+#  include <unistd.h>
+#  if defined(__APPLE__)
+#    include <mach-o/dyld.h>
+#  endif
+extern char **environ;
 #  include <gmpxx.h>
 #  include <vector>
 
@@ -45,6 +62,169 @@ evalue *barvinok_enumerate_with_options(Polyhedron *P, Polyhedron *C,
 }
 
 namespace {
+
+// Barvinok does not poll M2's interrupt flag throughout its computation.
+// Execute it in a fresh process: unlike longjmp or thread cancellation, killing
+// this worker cannot leave the interpreter's allocator or library locks damaged.
+struct TemporaryFile
+{
+  std::string path;
+  int fd;
+  TemporaryFile()
+  {
+    char name[] = "/tmp/M2-barvinok-XXXXXX";
+    fd = mkstemp(name);
+    if (fd < 0) throw exc::engine_error("barvinok: cannot create worker file");
+    path = name;
+    fcntl(fd, F_SETFD, FD_CLOEXEC);
+  }
+  ~TemporaryFile() { close(fd); unlink(path.c_str()); }
+};
+
+struct WorkerProcess
+{
+  pid_t pid = -1;
+  ~WorkerProcess()
+  {
+    if (pid <= 0) return;
+    kill(-pid, SIGKILL);
+    while (waitpid(pid, nullptr, 0) < 0 && errno == EINTR) {}
+  }
+};
+
+void checkBarvinokInterrupt()
+{
+  if (system_interrupted()) throw exc::engine_error("barvinok interrupted");
+}
+
+void writeWorkerMatrix(std::ostream &out, const Matrix *M)
+{
+  if (M->n_rows() == 0 || M->n_cols() == 0)
+    {
+      out << "map(ZZ^" << M->n_rows() << ",ZZ^" << M->n_cols() << ",0)";
+      return;
+    }
+  out << "matrix(ZZ,{";
+  for (size_t i = 0; i < M->n_rows(); ++i)
+    {
+      checkBarvinokInterrupt();
+      if (i) out << ',';
+      out << '{';
+      for (size_t j = 0; j < M->n_cols(); ++j)
+        {
+          if (j) out << ',';
+          out << mpz_class(M->elem(i, j).get_mpz()).get_str();
+        }
+      out << '}';
+    }
+  out << "})";
+}
+
+const Matrix *enumerateInWorker(const Matrix *M, const Matrix *C)
+{
+  checkBarvinokInterrupt();
+  TemporaryFile script, result;
+  {
+    std::ofstream out(script.path);
+    out << "debug Core\nm = ";
+    writeWorkerMatrix(out, M);
+    out << ";\nc = ";
+    writeWorkerMatrix(out, C);
+    out << ";\na = map(ZZ,rawBarvinokEnumerate(raw m,raw c));\n"
+           "stdio << \"M2_BARVINOK_RESULT\\n\" << numrows a << \" \" << numcols a << endl;\n"
+           "scan(entries a, row -> (scan(row, x -> stdio << x << \" \" ); stdio << endl));\n"
+           "exit 0\n";
+    out.close();
+    if (!out) throw exc::engine_error("barvinok: cannot write worker input");
+  }
+
+  char executable[4096];
+#if defined(__APPLE__)
+  uint32_t size = sizeof(executable);
+  if (_NSGetExecutablePath(executable, &size) != 0)
+    throw exc::engine_error("barvinok: cannot locate M2 executable");
+#else
+  ssize_t size = readlink("/proc/self/exe", executable, sizeof(executable) - 1);
+  if (size < 0 || size == sizeof(executable) - 1)
+    throw exc::engine_error("barvinok: cannot locate M2 executable");
+  executable[size] = '\0';
+#endif
+  // Do not change the parent's environment (other M2 tasks may be running).
+  std::vector<std::string> environment;
+  for (char **p = environ; *p; ++p)
+    if (strncmp(*p, "M2_BARVINOK_WORKER=", 19) != 0)
+      environment.emplace_back(*p);
+  environment.emplace_back("M2_BARVINOK_WORKER=1");
+  std::vector<char *> env;
+  for (auto &value : environment) env.push_back(&value[0]);
+  env.push_back(nullptr);
+  char *args[] = {executable, const_cast<char *>("--script"), &script.path[0],
+                  const_cast<char *>("--no-preload"), const_cast<char *>("--no-readline"), nullptr};
+
+  posix_spawn_file_actions_t actions;
+  posix_spawnattr_t attributes;
+  if (posix_spawn_file_actions_init(&actions) != 0)
+    throw exc::engine_error("barvinok: cannot initialize worker actions");
+  if (posix_spawnattr_init(&attributes) != 0)
+    {
+      posix_spawn_file_actions_destroy(&actions);
+      throw exc::engine_error("barvinok: cannot initialize worker attributes");
+    }
+  int error = posix_spawn_file_actions_adddup2(&actions, result.fd, STDOUT_FILENO);
+  if (!error) error = posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null", O_RDONLY, 0);
+  // The worker has its own process group. Only the parent handles terminal
+  // Ctrl-C, and its normal interrupt flag drives termination below.
+  if (!error) error = posix_spawnattr_setflags(&attributes, POSIX_SPAWN_SETPGROUP);
+  if (!error) error = posix_spawnattr_setpgroup(&attributes, 0);
+  WorkerProcess worker;
+  if (!error) error = posix_spawn(&worker.pid, executable, &actions, &attributes, args, env.data());
+  posix_spawn_file_actions_destroy(&actions);
+  posix_spawnattr_destroy(&attributes);
+  if (error)
+    {
+      worker.pid = -1;  // posix_spawn does not promise a pid on failure.
+      throw exc::engine_error("barvinok: cannot start worker");
+    }
+
+  int status;
+  while (true)
+    {
+      checkBarvinokInterrupt();
+      pid_t waited = waitpid(worker.pid, &status, WNOHANG);
+      if (waited == worker.pid) { worker.pid = -1; break; }
+      if (waited < 0 && errno != EINTR)
+        {
+          if (errno == ECHILD) worker.pid = -1;
+          throw exc::engine_error("barvinok: cannot wait for worker");
+        }
+      std::this_thread::sleep_for(std::chrono::milliseconds(25));
+    }
+  checkBarvinokInterrupt();
+  if (!WIFEXITED(status) || WEXITSTATUS(status) != 0)
+    throw exc::engine_error("barvinok: worker failed (see diagnostic above)");
+
+  std::ifstream input(result.path);
+  std::string marker;
+  if (!(input >> marker) || marker != "M2_BARVINOK_RESULT")
+    throw exc::engine_error("barvinok: invalid worker output");
+  size_t rows, cols;
+  if (!(input >> rows >> cols) || cols < 5 || rows > INT_MAX || cols > INT_MAX)
+    throw exc::engine_error("barvinok: invalid worker dimensions");
+  const Ring *R = M->get_ring();
+  MatrixConstructor matrix(R->make_FreeModule(rows), cols);
+  mpz_class value;
+  for (size_t i = 0; i < rows; ++i)
+    {
+      checkBarvinokInterrupt();
+      for (size_t j = 0; j < cols; ++j)
+        {
+          if (!(input >> value)) throw exc::engine_error("barvinok: incomplete worker output");
+          if (value != 0) matrix.set_entry(i, j, R->from_int(value.get_mpz_t()));
+        }
+    }
+  checkBarvinokInterrupt();
+  return matrix.to_matrix();
+}
 
 // Build a PolyLib constraint Matrix directly from an M2 Matrix's integer
 // entries, in the "combined constraint" layout: column 0 is the equality(0)
@@ -260,6 +440,9 @@ const Matrix /* or null */ *rawBarvinokEnumerate(const Matrix *M, const Matrix *
         throw exc::engine_error("barvinok: expected matrices over ZZ");
       if (C->n_cols() < 2 || M->n_cols() < C->n_cols())
         throw exc::engine_error("barvinok: invalid constraint dimensions");
+      const char *worker = std::getenv("M2_BARVINOK_WORKER");
+      if (!worker || std::strcmp(worker, "1") != 0)
+        return enumerateInWorker(M, C);
       const Ring *R = M->get_ring();
 
       struct barvinok_options *options = barvinok_options_new_with_defaults();

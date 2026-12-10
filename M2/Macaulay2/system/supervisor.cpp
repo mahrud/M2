@@ -13,7 +13,7 @@ using std::lock_guard;
 // The maximum number of concurrent threads
 const static unsigned int numCores = std::thread::hardware_concurrency();
 // We allocate between 5 and 17 threads initially, to save trouble with memory allocation.
-const static int maxNumThreads = ((numCores < 4) ? 4 : (16 < numCores ? 16 : numCores)) + 1;
+const static int maxNumThreads = numCores; // ((numCores < 4) ? 4 : (16 < numCores ? 16 : numCores)) + 1;
 
 // The number of compute-bound threads allowed at any given time should be the number of cores and pseudocores.
 // There may be I/O bound threads, such as the main interpreter thread.  So a good thing to set currentAllowedThreads to is the
@@ -21,8 +21,15 @@ const static int maxNumThreads = ((numCores < 4) ? 4 : (16 < numCores ? 16 : num
 static atomic_int currentAllowedThreads(5);
 
 
+// Defined in bin/main.cpp; nudges foreign libraries' own interrupt flags.
+extern "C" void interrupts_notifyForeignLibraries();
+
 // The thread that the interpreter runs in.
 pthread_t interpThread;
+bool interpThreadInitialized = false;
+
+// The condition variable for the current task
+pthread_cond_t *currentTask;
 
 extern "C" {
 
@@ -38,6 +45,11 @@ extern "C" {
   extern void setInterpThread()
   {
     interpThread=pthread_self();
+    interpThreadInitialized = true;
+  }
+  extern int isInterpreterThread()
+  {
+    return !interpThreadInitialized || pthread_equal(interpThread, pthread_self());
   }
   extern int tryGlobalInterrupt()
   {
@@ -220,8 +232,17 @@ ThreadTask::~ThreadTask() {}
 void* ThreadTask::waitOn()
 {
   lock_guard<pthreadMutex> lock(m_Mutex);
+  currentTask = &m_FinishCondition;
   while(!m_Done && m_KeepRunning)
     {
+      if (test_Field(THREADLOCAL(interrupts_interruptedFlag, struct atomic_field)))
+	{
+	  // we can't call taskInterrupt because m_Mutex is locked
+	  atomic_store(&m_CurrentThread->m_Interrupt->field, 1);
+	  atomic_store(&m_CurrentThread->m_Exception->field, 1);
+	  m_KeepRunning = false;
+	  interrupts_notifyForeignLibraries();
+	}
       pthread_cond_wait(&m_FinishCondition,&m_Mutex.m_Mutex);
     }
   return m_Result;
@@ -335,6 +356,7 @@ void ThreadSupervisor::_i_cancelTask(struct ThreadTask* task)
     {
       atomic_store(&task->m_CurrentThread->m_Interrupt->field, 1);
       atomic_store(&task->m_CurrentThread->m_Exception->field, 1);
+      interrupts_notifyForeignLibraries();
     }
   task->m_KeepRunning=false;
 }

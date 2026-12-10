@@ -341,6 +341,16 @@ TEST ///
   assert isWellDefined C
   assert(HH C != complex coker f0)
   assert(prune HH C == complex coker f0)
+
+  C = complex R
+  D = complex R
+  assert(C == D)
+  assert(C =!= D)
+  -- these operations didn't work before isIdentical
+  -- was used internally instead of === and =!=
+  id_C | id_D
+  id_C || id_D
+  id_C // id_D
 ///
 
 TEST ///
@@ -698,6 +708,11 @@ restart
   assert(homomorphism(0, B_{0} + B_{5} + B_{6} + B_{7}, E) == mors_0 + mors_5 + mors_6 + mors_7)
   
   prune HH_0(E)
+
+  S = QQ[x,y]
+  H = Hom(complex S^{1}, complex S^0)
+  assert(0 == homomorphism( 0, map(H_0,  S^1, 0), H))
+  assert(0 == homomorphism(-1, map(H_-1, S^1, 0), H))
 ///
 
 TEST ///
@@ -742,7 +757,9 @@ restart
   E = Hom(C,D)
   -- the next test makes sure that Hom is being cached in the youngest complex (here that is C).
   homs = select(keys C.cache, x -> instance(x, Sequence) and first x === Hom)
-  assert(#homs === 1 and homs#0 === (Hom, C, D))
+  -- the cache key also records the options Hom was called with, since those
+  -- change the result and so must not collide.
+  assert(#homs === 1 and take(homs#0, 3) === (Hom, C, D))
 
   -- f|g, f||g
   f = homomorphism(1,E_1_{2},E)

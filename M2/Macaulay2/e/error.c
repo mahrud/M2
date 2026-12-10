@@ -19,9 +19,20 @@
 #include <stdarg.h>
 #include <stdlib.h>
 
+// The flag and the message are per-thread: ERROR is called by the engine on
+// whichever thread made the call, and error()/error_message() are read back by
+// the D layer on that same thread (see EngineError in d/engine.dd).  With a
+// single shared buffer, two threads erroring at once clobber each other and one
+// of them ends up reporting "unknown engine error" instead of the real message.
+#if defined(_MSC_VER)
+#define M2_THREADLOCAL __declspec(thread)
+#else
+#define M2_THREADLOCAL __thread
+#endif
+
 #define MAXERROR 200
-static int iserror = 0;
-static char errmsg[MAXERROR] = {'\0'};
+static M2_THREADLOCAL int iserror = 0;
+static M2_THREADLOCAL char errmsg[MAXERROR] = {'\0'};
 
 void ERROR(const char *s, ...)
 {
@@ -29,7 +40,9 @@ void ERROR(const char *s, ...)
   if (iserror) fprintf(stderr, "--error message bumped: %s\n", errmsg);
   iserror = 1;
   va_start(ap, s);
-  vsprintf(errmsg, s, ap);
+  // bounded: the buffer is fixed and a caller's message is not, and the one
+  // that overruns it is a message long enough to be worth reading
+  vsnprintf(errmsg, MAXERROR, s, ap);
   va_end(ap);
 }
 
@@ -39,7 +52,7 @@ void INTERNAL_ERROR(const char *s, ...)
   buf[0] = 0;
   va_list ap;
   va_start(ap, s);
-  vsprintf(buf, s, ap);
+  vsnprintf(buf, MAXERROR, s, ap);
   va_end(ap);
   fprintf(stderr, "--internal error: %s\n", buf);
   abort(); /* we should exit after an internal error, to avoid crashing */

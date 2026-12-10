@@ -19,7 +19,6 @@ newPackage(
     )
 
 export {
-    "component",
     -- types
     "Complex",
     "ComplexMap",
@@ -61,6 +60,7 @@ export {
     "resolutionMap",
     "tensorCommutativity",
     "torSymmetry",
+    "weightedRegularity",
     "yonedaExtension",
     "yonedaExtension'",
     "yonedaMap",
@@ -73,7 +73,6 @@ export {
     "Homogenization",
     "Nonminimal",
     "NonminimalWithGB",
-    "Concentration",
     "Cycle",
     "Boundary",
     "InternalDegree",
@@ -103,7 +102,6 @@ importFrom_Core {
     "rawPruneComplex",
     "rawPruningMorphism",
     }
-
 
 -- keys into the type `Complex`
 protect modules
@@ -197,8 +195,6 @@ undocumented{
     (texMath, Complex),
     (texMath, ComplexMap),
     (expression, ComplexMap),
-    (component,Module,Thing),
-    component
     }
 
 load "./Complexes/ChainComplexDoc.m2"

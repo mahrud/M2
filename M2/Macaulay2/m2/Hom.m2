@@ -7,6 +7,7 @@ needs "modules.m2"
 needs "matrix1.m2"
 
 Hom = method(Options => {
+    Concentration       => null,
     DegreeLimit         => null,
     MinimalGenerators   => true,
     Strategy            => null,
@@ -55,7 +56,8 @@ Hom(Module, Module) := Module => opts -> (M, N) -> (
         if H === null then error "Hom: no strategy found for the given input";
         -- a hack: we really want to type "Hom(M, N) = ..."
         H = if opts.MinimalGenerators then trim H else H;
-        H.cache.homomorphism = f -> map(N, M, adjoint'(f, M, N), Degree => first degrees source f + degree f);
+        H.cache.homomorphism = f -> H.cache#(homomorphism, f) ??= (
+            map(N, M, adjoint'(f, M, N), Degree => first degrees source f + degree f));
         H.cache.formation = FunctionApplication { Hom, (M, N, opts) };
         H
     )
@@ -75,7 +77,7 @@ addHook((Hom, Module, Module), Strategy => Syzygies, (opts, M, N) -> (
     if e === null then return null;
     A := presentation M; (G, F) := (target A, source A); -- M <-- G <-- F
     B := presentation N; (L, K) := (target B, source B); -- N <-- L <-- K
-    piN := inducedMap(N, L, generators N);
+    piN := inducedMap(N, L, generators N, Verify => false);
     psi := (Hom(A, N) * Hom(G, piN)) // Hom(F, piN);
     p := id_(basicHom(G, L)) | map(basicHom(G, L), basicHom(F, K), 0);
     r := syz(psi | -Hom(F, B), DegreeLimit => e);

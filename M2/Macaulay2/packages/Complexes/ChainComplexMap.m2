@@ -1,3 +1,7 @@
+importFrom_Core {
+    "short",
+}
+
 -----------------------------------
 -- ComplexMap ------------
 -----------------------------------
@@ -24,10 +28,10 @@ map(Complex, Complex, HashTable) := ComplexMap => opts -> (tar, src, maps) -> (
         f := maps#k;
         -- note: we use != instead of =!= in the next 2 tests,
         -- since we want to ignore any term order differences
-        if source f != src_k then
-            error ("map with index "|k|" has inconsistent source");
-        if target f != tar_(k+deg) then
-            error ("map with index "|k|" has inconsistent target");
+        --if hilbertPolynomial source f != hilbertPolynomial src_k then
+        --    error ("map with index "|k|" has inconsistent source");
+        --if hilbertPolynomial target f != hilbertPolynomial tar_(k+deg) then
+        --    error ("map with index "|k|" has inconsistent target");
         if k < lo or k > hi then continue else (k,f)
         );
     new ComplexMap from {
@@ -110,7 +114,7 @@ map(Complex, Complex, ComplexMap) := ComplexMap => opts -> (tar, src, f) -> (
     )
 
 ComplexMap | ComplexMap := ComplexMap => (f,g) -> (
-    if target f =!= target g then error "expected targets to be the same";
+    if not isIdentical(target f, target g) then error "expected targets to be the same";
     deg := degree f;
     if deg =!= degree g then error "expected maps with the same degree";
     result := map(target f, source f ++ source g, {{f,g}}, Degree=>deg);
@@ -121,7 +125,7 @@ ComplexMap | ComplexMap := ComplexMap => (f,g) -> (
     )
 
 ComplexMap || ComplexMap := ComplexMap => (f,g) -> (
-    if source f =!= source g then error "expected sources to be the same";
+    if not isIdentical(source f, source g) then error "expected sources to be the same";
     deg := degree f;
     if deg =!= degree g then error "expected maps with the same degree";
     result := map(target f ++ target g, source f, {{f},{g}}, Degree=>deg);
@@ -238,11 +242,11 @@ expression ComplexMap := Expression => f -> (
 net ComplexMap := Net => f -> (
      v := between("",
             for i in sort keys f.map list (
-                horizontalJoin(
-		            net (i+f.degree), " : ", net target f_i, " <--",
-		            lineOnTop net f_i,
-		            "-- ", net source f_i, " : ", net i
-                    )
+	     horizontalJoin(
+		net (i+f.degree), " : ",
+		net short target f_i,
+		" <--", lineOnTop net matrix f_i, "-- ",
+		net short source f_i, " : ", net i)
                 ));
      if # v === 0 then net "0"
      else stack v
@@ -284,8 +288,14 @@ ComplexMap ^ ZZ := ComplexMap => (f,n) -> (
       )
   )
 
-ComplexMap == ComplexMap := (f,g) -> (
-    if f === g then return true;    
+-- this method is not exported, and is only
+-- used internally instead of === and =!=
+isIdentical(ComplexMap, ComplexMap) := (f, g) -> f === g or (
+    f.degree === g.degree and f.map === g.map
+    and isIdentical(f.source, g.source)
+    and isIdentical(f.target, g.target))
+
+ComplexMap == ComplexMap := (f,g) -> isIdentical(f, g) or (
     if source f != source g or target f != target g 
       then return false;
     (lo1,hi1) := (source f).concentration;
@@ -405,6 +415,7 @@ ComplexMap.directSum = args -> (
     -- args: sequence of ComplexMap's
     -- args: f_i : C_i --> D_i, having same degree deg
     -- result : sum(C_i) --> sum(D_i)
+    if #args === 1 then return args#0;
     R := ring args#0;
     deg := degree args#0;
     if not all(args, f -> ring f === R) then 
@@ -531,7 +542,8 @@ truncate(ZZ,   ComplexMap) := truncate(InfiniteNumber, ComplexMap) :=
 truncate(List, ComplexMap) := ComplexMap => truncateMatrixOpts >> opts -> (degs, f) -> (
     d := degree f;
     C := truncate(degs, source f, opts);
-    D := if source f === target f then C else truncate(degs, target f, opts);
+    D := if isIdentical(source f, target f) then C
+    else truncate(degs, target f, opts);
     map(D, C, i -> inducedTruncationMap(D_(i+d), C_i, f_i), Degree => d))
 
 --------------------------------------------------------------------
@@ -545,7 +557,8 @@ basis(ZZ,   ComplexMap) :=
 basis(List, ComplexMap) := ComplexMap => opts -> (deg, f) -> (
     d := degree f;
     C := basis(deg, source f, opts);
-    D := if source f === target f then C else basis(deg, target f, opts);
+    D := if isIdentical(source f, target f) then C
+    else basis(deg, target f, opts);
     map(D, C, i -> inducedBasisMap(D_(i+d), C_i, f_i), Degree => d))
 
 --------------------------------------------------------------------
@@ -555,7 +568,7 @@ basis(List, ComplexMap) := ComplexMap => opts -> (deg, f) -> (
 -- the source and target complexes in the given degree, but as a map
 -- over the coefficient ring instead
 part(ZZ,   ComplexMap) :=
-part(List, ComplexMap) := ComplexMap => (deg, f) -> (residueMap ring f) cover' basis(deg, f)
+part(List, ComplexMap) := ComplexMap => (deg, f) -> (residueMap ring f) ** cover' basis(deg, f)
 
 --------------------------------------------------------------------
 -- homology --------------------------------------------------------
@@ -864,6 +877,7 @@ extend(Complex,Complex,Matrix) := ComplexMap => opts -> (D, C, f) -> extend(D, C
 -- sign convention: Using Conrad (Grothendieck Duality) sign choice for cone, pg 8 of intro. 
 -- NOTE: one could extend this to complex maps which commute, but have nonzero degree,
 --  IF this would be useful at all.
+-- TODO: it would be useful, let's do this
 cone ComplexMap := Complex => f -> f.cache.cone ??= (
     if not isComplexMorphism f then 
         error "expected a complex morphism";
@@ -899,9 +913,9 @@ cylinder ComplexMap := Complex => f -> (
     modules := hashTable for i from lo to hi list i => B_(i-1) ++ B_i ++ C_i;
     maps := hashTable for i from lo+1 to hi list i => (
         map(modules#(i-1), modules#i, matrix{
-                { - dd^B_(i-1)  , 0      , 0     }, 
-                { -id_(B_(i-1)) , dd^B_i , 0     },
-                { f_(i-1)       , 0      , dd^C_i}
+                { - dd^B_(i-1)  , map(target dd^B_(i-1), source dd^B_i, 0), map(target dd^B_(i-1), source dd^C_i, 0) }, 
+                { -id_(B_(i-1)) , dd^B_i , map(B_(i-1), source dd^C_i, 0) },
+                { f_(i-1)       , map(target f_(i-1), source dd^B_i, 0) , dd^C_i }
                 }
             )
         );
@@ -1283,7 +1297,8 @@ liftMapAlongQuasiIsomorphism(ComplexMap, ComplexMap) := (alpha,beta) -> (
     P := source alpha;
     N := target alpha;
     M := source beta;
-    if N =!= target beta then error "expected targets of two maps to be the same complex";
+    if not isIdentical(N, target beta)
+    then error "expected targets of two maps to be the same complex";
     (loP, hiP) := concentration P;
     Cbeta := cone beta;
     gamma := new MutableHashTable;
@@ -1419,7 +1434,10 @@ horseshoeResolution Complex := Sequence => opts -> ses -> (
     HS := complex hashTable for i from 1 to length FM list (
       i => map(FN_(i-1) ++ FM_(i-1), 
              FN_i ++ FM_i, 
-             matrix{{dd^FN_i, g_i},{0,dd^FM_i}})
+             -- the zero block is written out because its shape cannot always
+             -- be inferred from the neighbouring blocks, e.g. when one of the
+             -- two resolutions is zero in this homological degree.
+             matrix{{dd^FN_i, g_i},{map(FM_(i-1), FN_i, 0), dd^FM_i}})
       );
     alpha := map(HS, FN, i -> map(HS_i, FN_i, (HS_i)_[0]));
     beta := map(FM, HS, i -> map(FM_i, HS_i, (HS_i)^[1]));

@@ -264,20 +264,28 @@ describe Module := M -> Describe (
      )
 toExternalString Module := M -> toString describe M
 
--- TODO: where is it set before being cached?
-degrees Module := -*(cacheValue symbol degrees) (*-N -> (
+degrees Module := N -> N.cache.degrees ??= (
     r := degreeLength(R := ring N);
     if r == 0 then toList(numgens N : {}) else (
 	degs := pack(r, rawMultiDegree raw cover N);
 	if not (M := monoid R).?degreeGroup
 	or isFreeModule(G := M.degreeGroup) then degs
 	else apply(degs, reduceDegree_G)))
---    )
 
 -----------------------------------------------------------------------------
 -- free modules and vector spaces
 
-Ring ^ ZZ   := Module => (R, n) -> (
+-- TODO: the cache table should be there already
+module RingFamily :=
+module Ring := Module => R -> ( R.cache ??= new CacheTable ).module ??= (
+    if not R.?RawRing then error "non-engine free modules with degrees not implemented yet";
+    M := new Module from (R, rawFreeModule(R.RawRing, 1));
+    M.cache.formation = FunctionApplication { module, R };
+    M)
+
+-- Note: we do NOT cache here, because otherwise cached
+-- stuff for any kk^1 = Ext^m(F, G) will be identical!!
+Ring ^ ZZ := Module => (R, n) -> (
     if not R.?RawRing then error "non-engine free modules with degrees not implemented yet";
     new Module from (R, rawFreeModule(R.RawRing, n)))
 
@@ -305,11 +313,13 @@ RingFamily ^ List := Module => (T, degs) -> (default T)^degs
 
 -- the key for issub hooks under GlobalHookStore
 protect ContainmentHooks
-issub = (f, g) -> f === g or ring f === ring g and tryHooks(ContainmentHooks, (f, g),
+issub = (f, g) -> f === g or ring f === ring g and (
     -- This is used by isSubset and for checking equality of modules and ideals.
     -- Specialized strategies may be added as hooks, for instance for local rings.
     -- TODO: how can do better in the homogeneous case?
-    (f, g) -> -1 === rawGBContains(raw gb g, raw f))
+    -- e.g. quick rejection if degrees of g are higher than f?
+    f == 0 or tryHooks(ContainmentHooks, (f, g),
+	(f, g) -> -1 === rawGBContains(raw gb g, raw f)))
 
 -- check equality of the column spans as sets
 isequal := (f, g) -> f === g or issub(f, g) and issub(g, f)
@@ -384,7 +394,7 @@ schreyerOrder RawMatrix := RawMatrix => (m) -> rawMatrixRemake2(rawTarget m, raw
 
 possiblyLift := x -> if denominator x === 1 then numerator x else x -- x is in QQ
 
-rank Module := (cacheValue symbol rank) (M -> (
+rank Module := M0 -> sum(components M0, M -> M.cache.rank ??= (
 	  R := ring M;
 	  if isFreeModule M then numgens M 
 	  else if isField R or R === ZZ then (
@@ -439,8 +449,7 @@ Module#AfterPrint = M -> (
 RingElement * Module := Module => ZZ * Module := (r,M) -> subquotient (r ** generators M, relations M)
 Module * RingElement := Module => Module * ZZ := (M,r) -> subquotient ((generators M) ** r, relations M)
 
-isHomogeneous Module := Boolean => (cacheValue symbol isHomogeneous) (
-     (M) -> (
+isHomogeneous Module := Boolean => M -> M.cache.isHomogeneous ??= ((
      	  isHomogeneous ring M 
 	  and 
      	  (not M.?generators or isHomogeneous M.generators)

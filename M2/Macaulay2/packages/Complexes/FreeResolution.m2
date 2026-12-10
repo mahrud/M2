@@ -81,8 +81,12 @@ freeResolution Module := Complex => opts -> M -> (
                C'.cache.Module = C.cache.Module;
                return C';
                );
-        remove(M.cache, symbol Resolution); -- will be replaced below
+        --remove(M.cache, symbol Resolution); -- will be replaced below
         );
+
+    lock(M.cache#"ResolutionMutex" ??= new Mutex);
+
+    -- this block handles interrupted resolutions
     if M.cache.?ResolutionObject then (
         RO := M.cache.ResolutionObject;
         if (opts.Strategy === null and (RO.Strategy =!= 4 and RO.Strategy =!= 5)) or --4 is the magic number for Nonminimal.  5 for NonminimalGB. In these cases, we need to recompute the resolution.
@@ -97,6 +101,7 @@ freeResolution Module := Complex => opts -> M -> (
                 C.cache.DegreeLimit = opts.DegreeLimit;
                 C.cache.Module = M;
                 M.cache.Resolution = C;
+                unlock M.cache#"ResolutionMutex";
                 return C;
                 )
             );
@@ -113,7 +118,19 @@ freeResolution Module := Complex => opts -> M -> (
     M.cache.ResolutionObject = RO;
 
     -- the following will return a complex (or null), 
-    C = runHooks((freeResolution, Module), (opts, M), Strategy => opts.Strategy);
+    -- A hook may raise instead of returning, and M2 has no finally clause, so
+    -- the mutex has to be released here as well: leaving it locked deadlocks
+    -- every later freeResolution call on M.  The call is repeated outside the
+    -- lock so that the hook's own error message is the one reported.
+    C = try runHooks((freeResolution, Module), (opts, M), Strategy => opts.Strategy)
+    else (
+	unlock M.cache#"ResolutionMutex";
+	-- an erroring hook may have removed the ResolutionObject as part of its
+	-- own cleanup, so put it back first, or the repeat would fail on that
+	-- remove rather than reach the error we want reported.
+	M.cache.ResolutionObject = RO;
+	runHooks((freeResolution, Module), (opts, M), Strategy => opts.Strategy);
+	error "freeResolution: computation failed");
     
     if C =!= null then (
         assert(instance(C, Complex));
@@ -122,42 +139,61 @@ freeResolution Module := Complex => opts -> M -> (
         C.cache.DegreeLimit = opts.DegreeLimit;
         C.cache.Module = M;
         M.cache.Resolution = C;
+        unlock M.cache#"ResolutionMutex";
         return C;
         );    
     
+    unlock M.cache#"ResolutionMutex";
     remove(M.cache, symbol ResolutionObject);
     if opts.Strategy === null then     
         error("no method implemented to handle this ring and module");
     error "provided Strategy does not handle this ring and module";        
     );
 
+///
+restart
+  R = QQ[x_0..x_20]
+  M = coker vars R
+  unique \\ taskResult \ apply(5, i -> schedule(() -> freeResolution(M, LengthLimit => 4)))
+
+  freeResolution(M, LengthLimit => 1)
+  freeResolution(M, LengthLimit => 20)
+  freeResolution(M, LengthLimit => 3)
+  freeResolution(M, LengthLimit => 10)
+  freeResolution(M, LengthLimit => 30)
+  freeResolution(M, LengthLimit => 4)
+  freeResolution(M, LengthLimit => 4)
+  freeResolution(M, LengthLimit => 4)
+///
+
+defaultLengthLimit' = (M, limit) -> if instance(limit, ZZ) then limit else (
+    R := ring M;
+    if isSkewCommutative R then (
+	-- we remove the ResolutionObject from M.cache since
+	-- otherwise it is in an incomplete and unrecoverable state
+	remove(M.cache, symbol ResolutionObject);
+	error "need to provide LengthLimit for free resolutions over skew-commutative rings";
+	);
+    flatR := first flattenRing R;
+    if ideal flatR != 0 then (
+	-- we remove the ResolutionObject from M.cache since
+	-- otherwise it is in an incomplete and unrecoverable state
+	remove(M.cache, symbol ResolutionObject);
+	error "need to provide LengthLimit for free resolutions over quotients of polynomial rings";
+	);
+    numgens flatR)
+
 resolutionObjectInEngine = (opts, M, matM) -> (
     RO := M.cache.ResolutionObject;
     R := ring M;
     if RO.?RawComputation then error "internal error: our logic is wrong";
 
-    lengthlimit := if opts.LengthLimit === infinity 
-        then (
-            if isSkewCommutative R then (
-                -- we remove the ResolutionObject from M.cache since 
-                -- otherwise it is in an incomplete and unrecoverable state
-                remove(M.cache, symbol ResolutionObject);
-                error "need to provide LengthLimit for free resolutions over skew-commutative rings";
-                );
-            flatR := first flattenRing R;
-            if ideal flatR != 0 then (
-                -- we remove the ResolutionObject from M.cache since 
-                -- otherwise it is in an incomplete and unrecoverable state
-                remove(M.cache, symbol ResolutionObject);
-                error "need to provide LengthLimit for free resolutions over quotients of polynomial rings";
-                );
-            numgens flatR)
-        else opts.LengthLimit;
+    hardLengthLimit := defaultLengthLimit'(M, opts.LengthLimit);
 
     RO.RawComputation = rawResolution(
         raw matM,         -- the matrix
         true,             -- whether to resolve the cokernel of the matrix
-        lengthlimit,      -- how long a resolution to make, (hard : cannot be increased by stop conditions below)
+        hardLengthLimit,  -- how long a resolution to make, (hard : cannot be increased by stop conditions below)
         false,            -- useMaxSlantedDegree
         0,                -- maxSlantedDegree (is this the same as harddegreelimit?)
         RO.Strategy,      -- algorithm number, 0, 1, 2 or 3...
@@ -167,6 +203,8 @@ resolutionObjectInEngine = (opts, M, matM) -> (
     RO.returnCode = rawStatus1 RO.RawComputation; -- do we need this?
 
     RO.compute = (lengthlimit, degreelimit) -> (
+	lenlimit := if not isPolynomialRing ring M or not isCommutative ring M or member(RO.Strategy, {2,3})
+        then {} else { defaultLengthLimit'(M, lengthlimit) };
         deglimit := if degreelimit === infinity then {} else degreeToHeft(R, degreelimit);
         rawGBSetStop(
             RO.RawComputation,
@@ -178,11 +216,18 @@ resolutionObjectInEngine = (opts, M, matM) -> (
             0,                                          -- codim_limit (not relevant for resolutions)
             0,                                          -- subring_limit (not relevant for resolutions)
             false,                                      -- just_min_gens
-            {}                                          -- length_limit
+            lenlimit                                    -- length_limit
             );
         rawStartComputation RO.RawComputation;
         RO.returnCode = rawStatus1 RO.RawComputation;
         RO.DegreeLimit = degreelimit;
+        -- note: record what this computation can actually deliver rather than what
+        -- was asked for.  hardLengthLimit is baked into rawResolution above and no
+        -- stop condition can raise it, but LengthLimit => infinity is clamped to
+        -- numgens of the flattened ring on the way in, so storing the unclamped
+        -- request here made isComputable approve a later, larger limit that the
+        -- engine then rejected with "resolution: cannot increase maximum level".
+        RO.LengthLimit = if lengthlimit > hardLengthLimit then hardLengthLimit else lengthlimit;
         );
 
     RO.isComputable = (lengthlimit, degreelimit) -> ( -- this does not mutate RO.
@@ -705,6 +750,7 @@ minimalBetti Ideal := BettiTally => opts -> I -> minimalBetti(
 
 minimalBetti Module := BettiTally => opts -> M -> (
     R := ring M;
+    if char R == 0 then error "expected positive characteristic base field";
     degreelimit := opts.DegreeLimit;
     if degreelimit === null then degreelimit = infinity;
     lengthlimit := opts.LengthLimit;

@@ -4,12 +4,12 @@
 needs "modules.m2"
 
 notSameRing := (X,Y) -> (
-     if X === Y then error("expected ",pluralsynonym X, " for the same ring")
-     else error("expected ",synonym X," and ",synonym Y," for the same ring"))
+     if X === Y then error("expected ",pluralsynonym X, " over the same ring")
+     else error("expected ",synonym X," and ",synonym Y," over the same ring"))
 sameRing = (M,N) -> if ring M === ring N then (M,N) else notSameRing(class M,class N)
 notToSameRing := (X,Y) -> (
-     if X === Y then error("expected ",pluralsynonym X, " for compatible rings")
-     else error("expected ",synonym X," and ",synonym Y," for compatible rings"))
+     if X === Y then error("expected ",pluralsynonym X, " over compatible rings")
+     else error("expected ",synonym X," and ",synonym Y," over compatible rings"))
 toSameRing = (M,N) -> (
      R := ring M; S := ring N;
      if R =!= S then (
@@ -212,8 +212,7 @@ Matrix#1 = f -> (
     else id_M)
 Matrix ^ ZZ := Matrix => BinaryPowerMethod
 
-transpose Matrix := Matrix => (cacheValue symbol transpose) (
-     (m) -> (
+transpose Matrix := Matrix => m -> m.cache.transpose ??= ((
      	  if not (isFreeModule source m and isFreeModule target m) 
      	  then error "expected a map between free modules";
      	  map(dual source m, dual target m, rawDual m.RawMatrix)))
@@ -270,9 +269,15 @@ toExternalString Matrix := m -> toString describe m;
 isIsomorphism = method(TypicalValue => Boolean)
 isIsomorphism Matrix := f -> cokernel f == 0 and kernel f == 0
 
-isHomogeneous Matrix := (cacheValue symbol isHomogeneous) ( m -> ( isHomogeneous target m and isHomogeneous source m and rawIsHomogeneous m.RawMatrix ) )
+isHomogeneous Matrix := m -> m.cache.isHomogeneous ??= isHomogeneous target m and isHomogeneous source m and rawIsHomogeneous m.RawMatrix
 
-isWellDefined Matrix := f -> matrix f * presentation source f % presentation target f == 0
+-- prints the message only if bool is false and debugLevel > 0
+assert' = (bool, msg) -> bool or ( if debugLevel > 0 then printerr msg; false )
+
+isWellDefined = method(TypicalValue => Boolean)
+isWellDefined Matrix := f -> assert'(
+    matrix f * presentation source f % presentation target f == 0,
+    "the matrix does not define a well-defined map between source and target")
 
 -----------------------------------------------------------------------------
 -- directSum and friends
@@ -302,6 +307,7 @@ sameRingMatrices = mats -> (
 
 directSum Matrix := f -> Matrix.directSum (1 : f)
 Matrix.directSum = args -> (
+    if #args === 1 then return args#0;
      args = sameRingMatrices args;
      R := ring args#0;
      if not all(args, f -> ring f === R) then error "expected matrices all over the same ring";
@@ -313,11 +319,17 @@ Matrix.directSum = args -> (
 	  symbol cache => new CacheTable from { symbol components => toList args }
 	  })
 
-isDirectSum = method()
-isDirectSum Module := (M) -> M.cache.?components
+isDirectSum = method(TypicalValue => Boolean)
+isDirectSum Module := M -> M.cache.?components and 0 < #M.cache.components
 
 components Module := M -> if M.cache.?components then M.cache.components else {M}
 components Matrix := f -> if f.cache.?components then f.cache.components else {f}
+
+component = method()
+component(Module, Thing) := Module => (M, k) -> (
+    if not M.cache.?indexComponents then error "expected Module to be a direct sum with indexed components";
+    if not M.cache.indexComponents#?k then error("expected ", k, " to be the index of a component");
+    M.cache.components#(M.cache.indexComponents#k))
 
 formation = method()
 formation Module := M -> if M.cache.?formation then M.cache.formation
@@ -327,7 +339,9 @@ Module.directSum = args -> (
 	  R := ring args#0;
 	  if not all(args, f -> ring f === R) 
 	  then error "expected modules all over the same ring";
-	  N := if all(args, M -> not M.?generators) 
+    -- this ensures that trivial direct sums don't clear the cache
+    N := if #args == 1 then args#0
+    else if all(args, M -> not M.?generators)
 	  then (
 	       if all(args, M -> not M.?relations) 
 	       then R ^ (- join toSequence apply(args, degrees))
@@ -340,6 +354,7 @@ Module.directSum = args -> (
 	       else subquotient(
 		    directSum apply(args,generators), 
 		    directSum apply(args,relations)));
+	  -- TODO: I don't think we should set components and formation for M^1
 	  N.cache.components = toList args;
 	  N.cache.formation = FunctionApplication (directSum, args);
 	  N)
@@ -638,7 +653,7 @@ map(Module,Module,RingElement) := Matrix => opts -> (M,N,r) -> (
 map(Module,Nothing,Matrix) := Matrix => opts -> (M,f) -> (
      if opts.Degree =!= null then error "expected no Degree option";
      R := ring M;
-     if R =!= ring f then error "expected the same ring";
+     if R =!= ring f then error "expected module and matrix over the same ring";
      if # degrees M =!= # degrees target f then (
 	  error "expected ambient modules of the same rank";
 	  );

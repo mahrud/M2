@@ -1,7 +1,12 @@
 --		Copyright 1995 by Daniel R. Grayson and Michael Stillman
 
-needs "basis.m2"
+-- TODO: add more generics and random objects
+-- each ring should have a random method
+-- TODO: move randomMutableMatrix here from mutablemat.m2?
+-- TODO: move randomKRationalPoint here from varieties.m2?
+
 needs "modules.m2" -- for Matrix
+needs "basis.m2"
 
 getIndex := (R,x) -> (
      M := try monoid R else error "expected a polynomial ring or quotient of one";
@@ -66,9 +71,7 @@ random(List,Ring) := RingElement => opts -> (deg,R) -> (
      k := coefficientRing R;
      m := basis(deg, R);
      if m == 0 then 0_R
-     else (
-     	  n := matrix table(numgens source m,1, x -> promote(random(k,opts),R));
-     	  (m*n)_(0,0)))
+     else (m * random(deg, source m, opts))_0)
 
 random(ZZ,Ring) := RingElement => opts -> (n,R) -> random({n},R,opts)
 

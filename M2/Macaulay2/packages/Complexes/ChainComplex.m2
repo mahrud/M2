@@ -303,8 +303,12 @@ length Complex := (C) -> (
     hi-lo
     )
 
-Complex == Complex := (C,D) -> (
-    if C === D then return true;
+-- this method is not exported, and is only used internally instead of === and =!=,
+-- since Complex is a MutableHashTable and are never identical unless literally the same.
+isIdentical = method()
+isIdentical(Complex, Complex) := (C, D) -> C === D or C.module === D.module and C.dd.map === D.dd.map
+
+Complex == Complex := (C,D) -> isIdentical(C, D) or (
     (loC,hiC) := C.concentration;
     (loD,hiD) := D.concentration;
     if ring C =!= ring D then return false;
@@ -329,10 +333,7 @@ Symbol ^ Complex := ComplexMap => (sym, C) -> (
     )
 
 isFree = method()
-isFree Complex := Boolean => C -> (
-    (lo, hi) := concentration C;
-    all(lo..hi, i -> isFreeModule C_i)
-    )
+isFree Complex := Boolean => C -> all(values C.module, isFreeModule)
 
 --isExact = method()
 isExact(Complex, Number, Number) := 
@@ -372,6 +373,7 @@ sum ComplexMap := Matrix => f -> (
     
 Complex.directSum = args -> (
     assert(#args > 0);
+    if #args === 1 then return args#0;
     R := ring args#0;
     if not all(args, C -> ring C === R) then error "expected all complexes to be over the same ring";
     concentrations := for C in args list C.concentration;
@@ -428,17 +430,14 @@ Complex ^ Array := ComplexMap => (C,v) -> (
     )
 ------------------
 
-Complex Array := (C, L) -> (
+Complex Array := (C, L) -> C.cache#L ??= (
     if #L != 1 or not instance(L#0,ZZ) then error "expected an integer shift";
     (lo,hi) := C.concentration;
-    if L#0 === 0 then C
-    else if lo === hi then (
-        complex(C_lo, Base => lo - L#0)
-        )
-    else (
-        newmaps := hashTable for i from lo+1 to hi list (i - L#0) => if odd L#0 then -dd^C_i else dd^C_i;
-        complex newmaps
-        )
+    if  L#0 == 0 then C else
+    if C.dd == 0
+    then complex(for j from lo to hi list C_j, Base => lo - L#0)
+    else complex applyPairs(C.dd.map,
+	(j, f) -> j - L#0 => if odd L#0 then -f else f)
     )
 
 
@@ -648,11 +647,31 @@ regularity Module := opts -> M -> (
 
 regularity Complex := opts -> C -> (
     if numgens degreesRing ring C =!= 1 then 
-        error "expected the underlying ring to be standard graded";
+        error "expected the underlying ring to be singly graded";
     if not isFree C then 
         error "expected a complex whose terms are all free";
     regularity betti(C,opts)
     )
+
+symondsShift = R -> (
+    -- For a graded polynomial ring R with positive integer weights a_0,...,a_(n-1),
+    -- symondsShift(R) means sum_i (a_i-1).
+    if degreeLength R =!= 1 then error "expected degree length 1";
+    degs := flatten degrees R; -- This is a list of the form {a_0,...,a_(n-1)}.
+    -#degs + fold(plus, degs))
+
+weightedRegularity = method(TypicalValue => ZZ, Options => {})
+
+-- For a graded polynomial ring R with positive integer weights a_0,...,a_(n-1) and a graded R-module M,
+-- weightedRegularity(M) means regularity(M) - sum_i (a_i-1), as suggested by Peter Symonds.
+-- (Thus it agrees with the usual regularity when the weights are 1.) The point is
+-- that the weighted regularity has a simple relation to local cohomology at the irrelevant ideal m:
+-- it is equal to
+--            sup_{i>=0} (maximum degree of H^i_m(R, M) + i).
+-- For example, if the module M is bounded above, then the weighted regularity of M is equal
+-- to the maximum degree of M, and it should be a fast way to compute that.
+weightedRegularity Module := weightedRegularity Ideal := weightedRegularity Complex := opts -> M -> (
+    -symondsShift ring M + regularity M)
 
 poincare Complex := C -> (
     S := degreesRing ring C;
@@ -699,7 +718,23 @@ prune Complex := Complex => opts -> C -> C.cache.minimalPresentation ??= (
     -- opts is ignored here
     -- to be cached: in the input C: cache the result D
     --               in the result: cache pruningMap: D --> C
+    -- a zero complex is excluded because pruneComplex leaves it with a spurious
+    -- extra spot (concentration (0,1) rather than (0,0), so length 1 not 0);
+    -- the general branch below already handles that case over a local ring.
+    if instance(ring C, LocalRing) and C != 0 then (
+	-- note: minimalPresentation of a module over a local ring wants a Groebner
+	-- basis, which the engine does not implement there ("GB computation for
+	-- non-polynomial rings not yet re-implemented"), so the branch below fails
+	-- outright -- and with it length, since length prunes.  pruneComplex is
+	-- local-ring aware and sets up the same pruningMap : D --> C contract.
+	D' := pruneComplex C;
+	D'.cache.pruningMap.cache.isCommutative = true;
+	-- returning early skips the ??= assignment, so cache the result by hand
+	C.cache.minimalPresentation = D';
+	return D');
     (lo,hi) := C.concentration;
+    -- TODO: make parallel
+    -- TODO: if zero differentials, should be easier?
     nonzeros := select(lo..hi, i -> minimalPresentation C_i != 0);
     D := if #nonzeros === 0 
          then (
@@ -790,11 +825,13 @@ truncateModuleOpts := options(truncate, List, Module)
 truncate(ZZ,   Complex) := truncate(InfiniteNumber, Complex) :=
 truncate(List, Complex) := Complex => truncateModuleOpts >> opts -> (degs, C) -> (
     (lo, hi) := C.concentration;
+    -- TODO: should do dd^C == 0 instead
     if lo == hi
     then complex(truncate(degs, C_lo, opts), Base => lo)
     -- this is the simplest way to truncate the whole complex:
     -- else complex applyValues(C.dd.map, f -> truncate(degs, f, opts)))
     else (
+	if debugLevel > 0 then printerr("truncating complex with ", toString(hi - lo + 1), " terms");
 	-- this construction requires ~half as many truncations
 	f := truncate(degs, dd^C_lo, opts);
 	complex hashTable for i from lo+1 to hi list i => (
@@ -817,6 +854,7 @@ basis(List, Complex) := Complex => opts -> (deg, C) -> (
     -- this is the simplest way to take the basis of the whole complex:
     -- else complex applyValues(C.dd.map, f -> basis(deg, f, opts)))
     else (
+	if debugLevel > 0 then printerr("computing basis of complex with ", toString(hi - lo + 1), " terms");
 	-- this construction requires ~half as many basis computations
 	f := basis(deg, dd^C_lo, opts);
 	complex hashTable for i from lo+1 to hi list i => (
@@ -832,16 +870,17 @@ importFrom_Core "residueMap" -- gives a map back to the coefficient ring
 cover' = method()
 cover' Complex := Complex => C -> (
     (lo, hi) := concentration C;
-    if lo == hi
-    then complex(cover C_lo, Base => lo)
+    if C.dd == 0
+    then complex(for i from lo to hi list C_i, Base => lo)
     else complex applyValues(C.dd.map, cover))
 cover' ComplexMap := ComplexMap => f -> (
     map(cover' target f, cover' source f, i -> cover f_i, Degree => degree f))
 
 -- returns the graded component of the complex in the given degree
 -- but as a complex over the coefficient ring instead
+-- TODO: if the maps are zero, might be faster to use hilbertFunction!
 part(ZZ,   Complex) :=
-part(List, Complex) := Complex => (deg, C) -> (residueMap ring C) cover' basis(deg, C)
+part(List, Complex) := Complex => (deg, C) -> (residueMap ring C) ** cover' basis(deg, C)
 
 --------------------------------------------------------------------
 -- homology --------------------------------------------------------
@@ -859,31 +898,26 @@ cohomology(ZZ,Complex) := opts -> (i,C) -> homology(-i, C)
 --------------------------------------------------------------------
 -- Hom -------------------------------------------------------------
 --------------------------------------------------------------------
-component = method()
-component(Module,Thing) := (M,k) -> (
-    if not M.cache.?indexComponents then error "expected Module to be a direct sum with indexed components";
-    if not M.cache.indexComponents#?k then error("expected "|toString k|" to be the index of a component");
-    (components M)#(M.cache.indexComponents#k)
-    )
 Hom(Complex, Complex) := Complex => opts -> (C,D) -> (
     -- signs here are based from Christensen and Foxby
     -- which agrees with Conrad (Grothendieck duality book)
     Y := youngest(C,D);
-    if Y.cache#?(Hom,C,D) then return Y.cache#(Hom,C,D);
+    key := (Hom,C,D,opts);
+    if Y.cache#?key then return Y.cache#key;
     R := ring C;
     if ring D =!= R then error "expected complexes over the same ring";
     (loC,hiC) := C.concentration;
     (loD,hiD) := D.concentration;
-    modules := hashTable for i from loD-hiC to hiD-loC list i => (
+    (lo, hi) := if instance(opts.Concentration, Sequence) then opts.Concentration else (loD-hiC, hiD-loC);
+    modules := hashTable for i from lo to hi list i => (
         directSum for j from loC to hiC list {j,j+i} => Hom(C_j, D_(j+i), opts)
         );
-    if loC === hiC and loD === hiD then (
-        result := complex(modules#(loD-hiC), Base => loD-loC);
+    if lo === hi then (
+        result := complex(modules#lo, Base => lo);
         result.cache.homomorphism = (C,D); -- source first, then target        
-        Y.cache#(Hom,C,D) = result;
-        return result;
+	return Y.cache#key = result
         );
-    maps := hashTable for i from loD-hiC+1 to hiD-loC list i => (
+    maps := hashTable for i from lo+1 to hi list i => (
         map(modules#(i-1),
             modules#i,
             matrix table(
@@ -899,9 +933,9 @@ Hom(Complex, Complex) := Complex => opts -> (C,D) -> (
                     ))));
     result = complex maps;
     result.cache.homomorphism = (C,D); -- source first, then target
-    Y.cache#(Hom,C,D) = result;
-    result
+    Y.cache#key = result
     )
+
 Hom(Module, Complex) := Complex => opts -> (M,C) -> Hom(complex M, C, opts)
 Hom(Complex, Module) := Complex => opts -> (C,M) -> Hom(C, complex M, opts)
 Hom(Complex, Ring) := Complex => opts -> (C,R) -> Hom(C, complex R, opts)
@@ -924,14 +958,15 @@ homomorphism(ZZ, Matrix, Complex) := ComplexMap => (i, f, E) -> (
     --     but is missing the direct sum component information.
     -- (2) If f is a map to the kernel of the differential then we use 'super'
     --     to make the target exactly (this) E_i (with component info).
+    -- TODO: should be able to use inducedMap in both cases with minimal overhead
     f = if E_i == target f then
             map(E_i, source f, f)
         else
-            map(E_i, source f, super f);
+            inducedMap(E_i, source f, f);
     (C,D) := E.cache.homomorphism;
     (lo,hi) := concentration C;
     H := hashTable for j from lo to hi list j => 
-      homomorphism fixme f^[{j,j+i}];
+      map(D_(j+i), C_j, if f == 0 then 0 else homomorphism fixme f^[{j,j+i}]);
     map(D,C,H, Degree=>i)
     )
 
@@ -1010,11 +1045,11 @@ Ring ** Complex := Complex => (R,C) -> C ** R
 
 RingMap Complex := Complex => (phi,C) -> (
     (lo,hi) := concentration C;
-    moduleHash := hashTable for i from lo to hi list i => phi C_i;
+    moduleHash := hashTable for i from lo to hi list i => phi ** C_i;
     if lo === hi then 
         return complex(moduleHash#lo, Base=>lo);
     mapHash := hashTable for i from lo+1 to hi list i => 
-        map(moduleHash#(i-1), moduleHash#i, phi dd^C_i);
+        map(moduleHash#(i-1), moduleHash#i, phi ** dd^C_i);
     complex mapHash
     )
 
@@ -1032,6 +1067,13 @@ tensor(Complex, RingMap) := Complex => {} >> opts -> (C, phi) -> tensor(phi, C)
 
 RingMap ** Complex := Complex => (phi, C) -> tensor(phi, C)
 Complex ** RingMap := Complex => (C, phi) -> tensor(phi, C)
+
+-- See [Gelfand, Kapranov, Zelevinsky, pp. 489]
+determinant Module := Module => o -> M -> exteriorPower(rank M, M, o)
+-- C.module is a HashTable, so iterate over its keys in a fixed order:
+-- apply cannot take a HashTable, and hash order would not be reproducible.
+determinant Complex := Module => o -> C -> tensor apply(sort keys C.module,
+    i -> (if odd i then dual else identity) determinant(C.module#i, o))
 
 --------------------------------------------------------------------
 -- resolutions -----------------------------------------------------
@@ -1112,9 +1154,9 @@ resolutionMapPrivate(Complex, Boolean) := ComplexMap => opts -> (C, isEpi) -> (
             f = map(C, complex((ring C)^0, Base=>lo-1), 0);
             local g;
             -- how to implement length limit here.  What does length limit mean?
-            while (
+            while len <= lengthlimit and (
                 g = nextLambda(f, isEpi);
-                (len <= hi - lo or g =!= null) and len <= lengthlimit
+                len <= hi - lo or g =!= null
                 ) do (
                 if g === null then (
                     -- if g is null but the complex C has terms in position >= lo+len 
@@ -1170,7 +1212,7 @@ minimize Complex := C -> (
     D := prune C';  -- TODO: this appears to be overkill.  write a specialized prune
                       -- that works in this specific case, where the result will consist of
                       -- free modules.
-    phi := map(D, C, i -> (D_i.cache.pruningMap)^(-1) * inducedMap(C'_i, C_i));
+    phi := map(D, C, i -> (D.cache.pruningMap_i)^(-1) * inducedMap(C'_i, C_i));
     D.cache.minimizingMap = phi;
     D
     )

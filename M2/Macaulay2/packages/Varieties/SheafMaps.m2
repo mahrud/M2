@@ -435,7 +435,9 @@ CoherentSheaf ** SheafMap := SheafMap => (F,   phi) -> tensor(id_F, phi)
 -- base change, extension of scalars, etc.
 -- TODO: confirm that changing rings behaves mathematically sound
 SheafMap ** Ring         := baseChange(SheafMap, Ring)         := SheafMap => (f, R) -> baseChange(f, sheaf R)
-SheafMap ** SheafOfRings := baseChange(SheafMap, SheafOfRings) := SheafMap => (f, O) -> if O === ring f then f else tensor(f, id_(O^1))
+SheafMap ** SheafOfRings := baseChange(SheafMap, SheafOfRings) := SheafMap => (f, O) -> (
+    if O === ring f then return f;
+    map(baseChange(target f, O), baseChange(source f, O), (matrix f) ** O.ring, Degree => f.degree))
 SheafOfRings ** SheafMap := Ring ** SheafMap := SheafMap => (O, f) -> baseChange(f, O)
 -- TODO: add ** RingMap
 
@@ -466,7 +468,6 @@ koszul(ZZ, SheafMap) := SheafMap => (i, f) -> (
     G := exteriorPower(i-1, F);
     g := comultiplication(i, F);
     (id_G ** f) * g)
-
 
 -----------------------------------------------------------------------------
 -- inverse

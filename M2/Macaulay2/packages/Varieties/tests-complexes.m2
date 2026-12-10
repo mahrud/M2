@@ -1,5 +1,5 @@
 TEST /// -- reject ambient Ext results for intrinsic RHom on quotients
-  R = QQ[x,y,z];
+R = QQ[x,y,z];
   X = Proj R;
   F = OO_X^1;
   assert(rank HH^0 RHom(F,F) == 1);
@@ -11,7 +11,7 @@ TEST /// -- reject ambient Ext results for intrinsic RHom on quotients
 ///
 
 TEST /// -- honor Degree in hypercohomology of complexes
-  R = QQ[x,y];
+R = QQ[x,y];
   C = complex R;
   assert(hh^0(C, Degree => 2) == 3);
   scan(0..1, p -> scan({-3,2}, a -> (

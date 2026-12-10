@@ -1,5 +1,5 @@
 export {
---  "RHom",
+    "RHom",
     "sheafDual",
     "ExtLongExactSequence",
     "yonedaSheafExtension",
@@ -263,10 +263,12 @@ yonedaSheafExtension Matrix := Complex => f -> (
     return E.cache#(symbol yonedaSheafExtension, f);
     (d, F, G) := if (try first formation E) === Ext then last formation E
     else error "expected target of map to be an Ext^d(F,G) module";
-    r := E.cache.TruncateDegree; -- set by Ext^ZZ(CoherentSheaf, SumOfTwists)
-    B := E.cache.ExtensionBasis; -- set by Ext^ZZ(CoherentSheaf, CoherentSheaf)
-    -- TODO: change first and last terms to be F and G?
-    E.cache#(symbol yonedaSheafExtension, f) = sheaf yonedaExtension(B * f))
+    B := E.cache.ExtensionBasis;
+    -- The twisted global Ext calculation may return a module without a module-level Yoneda representative.
+    if not (target B).cache.?Ext then (
+        M := truncate(E.cache.TruncateDegree, module F, MinimalGenerators => false);
+        B = basis(degree 1_(ring M), Ext^d(M, module G)));
+    E.cache#(symbol yonedaSheafExtension, f) = sheaf(variety F, yonedaExtension(B * f)))
 
 --yonedaSheafExtension' = method(Options => options Ext.argument)
 --yonedaSheafExtension' Complex := Matrix => opts -> C -> ()

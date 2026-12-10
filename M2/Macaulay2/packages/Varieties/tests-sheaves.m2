@@ -1,12 +1,12 @@
 TEST /// -- count finite affine global sections independently of the grading
-  R = QQ[x,y, Degrees => {2,3}];
+R = QQ[x,y, Degrees => {2,3}];
   F = sheaf(Spec R, R^1/(x,y));
   assert(hh^0 F == 1);
   assert(hh^0 sheaf(Spec QQ, QQ^2) == 2);
 ///
 
 TEST /// -- compute Hilbert polynomials of structure sheaves
-  X = Proj QQ[x,y,z];
+X = Proj QQ[x,y,z];
   assert(hilbertPolynomial OO_X == hilbertPolynomial X);
   assert(hilbertPolynomial(X, OO_X) == hilbertPolynomial X);
   assert(hilbertPolynomial(OO_X, Projective => false) == hilbertPolynomial(X, Projective => false));
@@ -15,7 +15,7 @@ TEST /// -- compute Hilbert polynomials of structure sheaves
 ///
 
 TEST /// -- include zero residue classes in averaged Hilbert polynomials
-  X = Proj QQ[x,y, Degrees => {2,2}];
+X = Proj QQ[x,y, Degrees => {2,2}];
   hp = hilbertPolynomial X;
   i = (ring hp)_0;
   assert(hp == i/4 + 1/2);

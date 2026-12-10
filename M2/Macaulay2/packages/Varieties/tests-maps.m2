@@ -1,3 +1,19 @@
+TEST /// -- extend scalars for a morphism of sheaves
+  debug Varieties
+  S = QQ[x,y,z];
+  X = Proj S;
+  R = S / ideal z;
+  Y = Proj R;
+  f = sheaf_X map(S^1, S^{-1}, {{S_0}});
+  g = baseChange(f, OO_Y);
+  assert(baseChange(f, S) === f);
+  assert(variety g === Y);
+  assert(source g == baseChange(source f, OO_Y));
+  assert(target g == baseChange(target f, OO_Y));
+  assert(isWellDefined g);
+  assert(matrix g == (matrix f) ** R);
+///
+
 TEST /// -- contract the correct tensor factor in sheaf Koszul maps
 S = QQ[a..d];
   X = Proj S;

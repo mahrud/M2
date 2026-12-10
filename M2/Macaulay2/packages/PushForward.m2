@@ -259,7 +259,7 @@ makeModuleRankOneFree = (f, N) -> (
     (R, S) := (target f, source f);
     X := pushFwd(f, module R);
     if degreeGroup R == degreeGroup S then (
-        auxpfN := X ** S^(degrees N);
+        auxpfN := X ** S^(- degrees N);
         (
             auxpfN,
             (m) -> map(N, module R, gens N) * X.cache#pushforward'(map(X, auxpfN, gens X) * m),

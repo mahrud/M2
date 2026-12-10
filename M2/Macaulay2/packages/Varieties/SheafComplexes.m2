@@ -299,24 +299,9 @@ yonedaSheafExtension Matrix := Complex => f -> (
 -- hh: Cohomology with coefficients in a complex of coherent sheaves
 -----------------------------------------------------------------------------
 
-SumOfTwistsComplex = new Type of BasicList
-SumOfTwistsComplex.synonym = "sum of twists of a complex of sheaves"
-
--- constructors
-Complex(*) := SumOfTwistsComplex => C -> C(>=-infinity)
-Complex LowerBound := SumOfTwistsComplex => (C, b) -> (new SumOfTwistsComplex from {C, b})
-
--- basic methods
-ring    SumOfTwistsComplex := C ->    ring C#0
-variety SumOfTwistsComplex := C -> variety C#0
-
--- printing
-expression SumOfTwistsComplex := C -> (expression C#0) (if C#1#0 === -infinity then expression symbol(*)
-    else (expression symbol>=) (expression C#1#0))
-net        SumOfTwistsComplex :=      net @@ expression
-texMath    SumOfTwistsComplex :=  texMath @@ expression
-toString   SumOfTwistsComplex := toString @@ expression
-
+-- constructors; basic methods and printing are shared with sheaves
+Complex(*) := SumOfTwists => C -> C(>=-infinity)
+Complex LowerBound := SumOfTwists => (C, b) -> new SumOfTwists from {C, b}
 
 -- Let M be the complex of graded S-modules representing C on Proj S,
 -- where S is a positively graded polynomial ring in n variables.
@@ -403,12 +388,8 @@ hh(ZZ, Complex, ZZ, ZZ) := RingElement => opts -> (cohodeg, C, b1, b2) -> (
 -- This function (usually called as hh^i(C(*)))
 -- computes the cohomology of a closed subspace of a weighted projective space with coefficients
 -- in a complex of sheaves (sometimes called "hypercohomology"), with all twists. For the input hh^i(C(>=b)),
--- the number b is ignored, as the output explains. The base ring should be a field.
--- The output is a sequence listing the infimum of weights a such that H^i(X,C(a)) is not zero (possibly -infinity or,
--- if the cohomology is zero in all weights, infinity), the supremum of such weights,
--- a rational function in T, and a rational function in U = T^{-1}, such that the sum of these two functions
--- as Laurent series is sum_a h^i(X, C(a)) T^a (the sum over all integers a). (The two functions do not overlap,
--- as formal series in T.)
+-- the number b is ignored. The base ring should be a field.
+-- See cohomologySeries for the output and its cached support bounds.
 --
 -- The input complex can also be a complex of graded R-modules,
 -- in which case it is interpreted as the associated complex of coherent sheaves.
@@ -420,10 +401,10 @@ hh(ZZ, Complex, ZZ, ZZ) := RingElement => opts -> (cohodeg, C, b1, b2) -> (
 -- The distinction between a WPS as a stack X and its associated coarse moduli space, f: X -> V, does not matter
 -- for computing cohomology. Twists are interpreted by tensoring with the line bundles O(a) on the stack.
 --
-hh(ZZ, SumOfTwistsComplex) := Sequence => opts -> (cohodeg, sumoftwists) -> (
+hh(ZZ, Complex, LowerBound) := HashTable => opts -> (cohodeg, C, b) -> (
     -- Compute H^cohodeg(X,C(a)) for all integers a, as a sum of two Laurent series,
     -- where C is a complex of sheaves on a closed subspace of a weighted projective space.
-    C := sumoftwists#0; -- For an input of the form hh^i(C(>=b)), the number b is ignored.
+    -- The lower bound b is ignored.
     if opts.Degree != 0 then C = C(opts.Degree);
     -- Let's not cache whether C was defined as a twist.
     (H, I, E, J) := hypercohomologyModules(cohodeg, C);
@@ -440,10 +421,7 @@ hh(ZZ, SumOfTwistsComplex) := Sequence => opts -> (cohodeg, sumoftwists) -> (
     -- The local-duality formula gives the sum of rightpart as a series in T
     -- and leftpart as a series in U = T^(-1). Cancel within each series before
     -- determining the bounds and separating the two contributions.
-    (bottomdeg, topdeg, positiveseries, negativeseries) :=
-        decomposeLaurentSeries(rightpart, leftpart, hft);
-    ("The following is correct in all degrees. Bottom degree:", bottomdeg, "top degree:", topdeg, "cohomology as a series in T:",
-	positiveseries, "plus cohomology as a series in U = T^(-1):", negativeseries))
+    cohomologySeries(rightpart, leftpart, hft))
 
 
 -- extOptions = new OptionTable from {
@@ -528,7 +506,7 @@ ext(ZZ, Complex, Complex, ZZ, ZZ) := Sequence => opts -> (cohodeg, C, D, b1, b2)
 --
 -- This function should be faster than computing the module Ext^i_X(C,D(>=b)), in most cases.
 --
--- ext(ZZ, Complex, SumOfTwistsComplex) := Sequence => opts -> (cohodeg, C, sumoftwists) -> (
+-- ext(ZZ, Complex, SumOfTwists) := Sequence => opts -> (cohodeg, C, sumoftwists) -> (
 --     -- Compute Ext^cohodeg_X(C,D(a)) for all integers a, as a sum of two Laurent series,
 --     -- where C and D are complexes of sheaves on a closed subspace X of a weighted projective space.
 --     D := sumoftwists#0; -- For an input of the form ext^i(C,D(>=b)), the number b is ignored.

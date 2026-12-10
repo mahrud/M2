@@ -96,7 +96,8 @@ document { Key => CoherentSheaf, Headline => "the class of all coherent sheaves"
 document {
     Key => SumOfTwists,
     Headline => "the class of all sums of twists",
-    "This class is used internally as an abstract representation of a graded module as an infinite direct sum of twists of a coherent sheaf.",
+    "This class represents an infinite direct sum of twists of a coherent sheaf or a complex of coherent sheaves.
+    A complex of graded modules is interpreted as its associated complex of sheaves.",
     EXAMPLE lines ///
 	  R = QQ[x,y,z]
 	  X = Proj R
@@ -106,6 +107,9 @@ document {
 	  peek oo
 	  Ext^0(OO_X^1, OO_X^1)
 	  Ext^0(OO_X^1, OO_X^1(>=0))
+	  C = complex OO_X^1
+	  C(*)
+	  hh^0(C(*))
     ///
     }
 
@@ -114,11 +118,11 @@ document {
     Key => {
 	(symbol (*), CoherentSheaf),
 	(symbol (*), SheafOfRings),
-	-- (symbol (*), Complex),
+	(symbol (*), Complex),
 	},
     Headline => "sum of twists",
     Usage => "F(*)",
-    Inputs => {"F" => {" or a ", ofClass SheafOfRings}},
+    Inputs => {"F" => {"a ", ofClass CoherentSheaf, ", ", ofClass SheafOfRings, ", or ", ofClass Complex}},
     Outputs => {{"a symbolic representation of the graded object consisting of the twists ", TT "F(n)", ", for all integers ", TT "n"}},
     EXAMPLE lines ///
 	  R = QQ[x,y,z];
@@ -313,7 +317,8 @@ document {
     Key => {
 	LowerBound,
 	(symbol SPACE, CoherentSheaf, LowerBound),
-	(symbol SPACE, SheafOfRings, LowerBound)
+	(symbol SPACE, SheafOfRings, LowerBound),
+	(symbol SPACE, Complex, LowerBound)
 	},
     Headline => "the class of lower bound objects",
     "This is a type of list that represents a lower bound.  The single element of the list is an integer,
@@ -1067,7 +1072,6 @@ Node
     (variety, CoherentSheaf)
     (variety, SheafOfRings)
     (variety, SumOfTwists)
-    -- (variety, SumOfTwistsComplex)
     (variety, SheafMap)
     variety
   Headline
@@ -1075,7 +1079,7 @@ Node
   Usage
     variety F
   Inputs
-    F:{CoherentSheaf,SheafOfRings,SumOfTwists,-*SumOfTwistsComplex,*-SheafMap}
+    F:{CoherentSheaf,SheafOfRings,SumOfTwists,SheafMap}
   Outputs
     :Variety
   Description
@@ -1098,7 +1102,6 @@ Node
     (ring, CoherentSheaf)
     (ring, SheafOfRings)
     (ring, SumOfTwists)
-    -- (ring, SumOfTwistsComplex)
     (ring, SheafMap)
   Headline
     the coordinate ring of the underlying variety

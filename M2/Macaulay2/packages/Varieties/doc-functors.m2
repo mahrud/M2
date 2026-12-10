@@ -427,6 +427,7 @@ Node
 Node
   Key
    (hh, ZZ, SumOfTwists)
+   (hh, ZZ, CoherentSheaf, LowerBound)
   Headline
     dimension of the cohomology of a coherent sheaf on a projective variety with all twists
   Usage
@@ -434,16 +435,15 @@ Node
   Inputs
     i:ZZ
     F(*):SumOfTwists
+      a sum of twists of a sheaf or a complex; for complexes see @TO (hh, ZZ, Complex)@
   Outputs
-    :Sequence
-      The output describes the formal series $\sum_{j\in\mathbb{Z}} h^i(X,F(j))T^j$ by a sequence consisting of
-      some text explanation, and also:
-      the infimum of the weights j such that $H^i(X,F(j))$ is not zero (possibly $-\infty$ or,
-      if the cohomology is zero in all weights, $\infty$) as entry 1, the supremum of such weights (entry 3),
-      a rational function in $T$ (entry 5), and a rational function in $U = T^{-1}$ (entry 7),
-      such that the sum of the latter two functions
-      as Laurent series is $\sum_{j\in\mathbb{Z}} h^i(X, F(j)) T^j$. (The two functions do not overlap,
-      as formal series in T.)
+    H:HashTable
+      The entries @TT "H#0"@ and @TT "H#1"@ are rational functions in $T$ and $U = T^{-1}$,
+      respectively. Their nonoverlapping Laurent series sum to $\sum_{j\in\mathbb{Z}} h^i(X,F(j))T^j$.
+      The pair @TT "H.cache.interval"@ gives the infimum and supremum of degrees with nonzero cohomology,
+      allowing infinite endpoints; for zero cohomology it is @TT "(infinity, -infinity)"@.
+      The answer is correct in every degree. These are support bounds, unlike the approximation bounds
+      cached by @TO (cohomology, ZZ, SumOfTwists)@. An input lower bound in @TT "F(>=b)"@ is ignored.
   Description
     Text
       The command computes the dimension of the $i$th cohomology group of the twist $F(j)=F\otimes O_X(j)$
@@ -469,7 +469,9 @@ Node
     Example
       X = Proj ZZ/2[x_0..x_2];
       S = OO_X^1
-      hh^0(S(*))
+      H = hh^0(S(*))
+      H#0
+      H.cache.interval
   SeeAlso
     (hh, ZZ, CoherentSheaf)
     (hh, ZZ, CoherentSheaf, ZZ, ZZ)

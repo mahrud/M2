@@ -414,14 +414,20 @@ decomposeLaurentSeries = (f, g, h) -> (
         (-infinity, infinity, f, g)))
 
 
--- This function (usually called as hh^i(F(*)))
--- computes coherent sheaf cohomology on a closed subspace of a weighted projective space with all twists.
--- For the input hh^i(F(>=b)), the number b is ignored, as the output explains. The base ring should be a field.
--- The output is a sequence listing the infimum of weights c such that HH^i(X,F(c)) is not zero (possibly -infinity or,
--- if the cohomology is zero in all weights, infinity), the supremum of such weights,
--- a rational function in T, and a rational function in U = T^{-1}, such that the sum of these two functions
--- as Laurent series is sum_c h^i(X, F(c)) T^c (the sum over all integers c). (The two functions do not overlap,
--- as formal series in T.)
+-- Return two nonoverlapping Laurent series, in T and U = T^(-1), indexed by 0 and 1.
+-- Their sum gives the cohomology dimensions in every degree.
+-- The cached interval is the infimum and supremum of degrees with nonzero cohomology;
+-- for zero cohomology it is (infinity, -infinity). These are support bounds,
+-- unlike the approximation bounds cached by module-valued HH.
+cohomologySeries = (f, g, h) -> (
+    (lo, hi, p, q) := decomposeLaurentSeries(f, g, h);
+    H := new HashTable from {0 => p, 1 => q, symbol cache => new CacheTable};
+    H.cache.interval = (lo, hi);
+    H)
+
+-- Compute coherent sheaf cohomology on a closed subspace of a weighted projective space with all twists.
+-- The base ring should be a field. For hh^i(F(>=b)), the lower bound b is ignored.
+-- See cohomologySeries for the output and its cached support bounds.
 --
 -- This program computes only the Hilbert series of the cohomology, not the cohomology as a module.
 -- The algorithm, using local duality, is the same as that used for hh^i(F) and hh^i(F,b1,b2),
@@ -436,11 +442,11 @@ decomposeLaurentSeries = (f, g, h) -> (
 -- but (in effect) we translate it into the first notation for better caching. (We only need to store information
 -- about one sheaf, not its twists.)
 --
-hh(ZZ, SumOfTwists) := Sequence => opts -> (cohodeg, sumoftwists) -> (
+hh(ZZ, SumOfTwists) := HashTable => opts -> (i, S) -> hh(i, S#0, S#1, opts)
+hh(ZZ, CoherentSheaf, LowerBound) := HashTable => opts -> (cohodeg, F, b) -> (
     -- Compute HH^{cohodeg}(X,F(a)) for all integers a, as a sum of two Laurent series,
     -- where F is a CoherentSheaf (or a SheafOfRings) on a closed subspace of a weighted projective space.
-    F := sumoftwists#0; -- For an input of the form hh^i(F(>=b)), the number b is ignored. Note that,
-    -- if F is input as a SheafOfRings, SumOfTwists automatically turns it into a CoherentSheaf; so that's what this function receives.
+    -- The lower bound b is ignored. SumOfTwists converts a SheafOfRings to a CoherentSheaf.
     if F.cache.?BaseTwist then return hh^cohodeg((F.cache.BaseTwist#0)(*), Degree => opts.Degree + first F.cache.BaseTwist#1);
     -- Thus we reduce to the case where the sheaf F was not defined as a twist.
     (M, E) := cohomologyModules(cohodeg, F);
@@ -457,10 +463,7 @@ hh(ZZ, SumOfTwists) := Sequence => opts -> (cohodeg, sumoftwists) -> (
     f := if cohodeg == 0 then mult(hilbertSeries M, T^(-opts.Degree))
         else Divide{0_A, Product{}};
     g := substitute(mult(hilbertSeries E, T^(opts.Degree)), T => U);
-    (bottomdeg, topdeg, positiveseries, negativeseries) :=
-        decomposeLaurentSeries(f, g, heft ring M);
-    ("The following is correct in all degrees. Bottom degree:", bottomdeg, "top degree:", topdeg, "cohomology as a series in T:",
-	positiveseries, "plus cohomology as a series in U = T^(-1):", negativeseries))
+    cohomologySeries(f, g, heft ring M))
 
 -----------------------------------------------------------------------------
 -- cohomology
@@ -473,8 +476,11 @@ cohomology(ZZ, Variety, SheafOfRings) := Module => opts -> (p, X, O) -> cohomolo
 
 -- HH^p(X, F(>=b))
 --
-cohomology(ZZ,                    SumOfTwists) := Module => opts -> (p,    S) -> cohomology(p, variety S, S, opts)
+cohomology(ZZ,                    SumOfTwists) := Module => opts -> (p,    S) -> (
+    if instance(S#0, Complex) then error "cohomology: sums of twists of complexes are not supported; use hh";
+    cohomology(p, variety S, S, opts))
 cohomology(ZZ, ProjectiveVariety, SumOfTwists) := Module => opts -> (p, X, S) -> (
+    if instance(S#0, Complex) then error "cohomology: sums of twists of complexes are not supported; use hh";
     -- HH^p(X, F(>=b)) computes the cohomology of a coherent sheaf F on a closed subspace X = Proj R
     -- of a weighted projective stack as a graded R-module that maps to HH^p(X, F(*)) in degrees >= b.
     -- The map will be an isomorphism in degrees at least b, but if HH^p(X, F(*)) is bounded below,
@@ -889,7 +895,8 @@ Ext(ZZ, CoherentSheaf, CoherentSheaf) := Module => opts -> (n, F, G) -> (
 -- The output caches the degrees of isomorphism and surjectivity in cache.interval.
 Ext(ZZ, SheafOfRings,  SumOfTwists) := Module => opts -> (m, O, S) -> Ext^m(O^1, S, opts)
 Ext(ZZ, CoherentSheaf, SumOfTwists) := Module => opts -> (m, F, S) -> (
-    (G, bound) := (S#0, S#1#0); -- Here G should be a coherent sheaf.
+    (G, bound) := (S#0, S#1#0);
+    if instance(G, Complex) then error "Ext: sums of twists of complexes are not supported";
     assertSameVariety(F, G);
     checkProjective variety F;
     -- TODO: turn this into a hook perhaps?

@@ -190,3 +190,31 @@ loadPackage("Complexes",   FileName => currentDirectory() | "Complexes.m2",   Re
 debug loadPackage("Varieties",   FileName => currentDirectory() | "Varieties.m2",   Reload => true)
 
 check Varieties
+
+TEST /// -- sums of twists of sheaves and complexes share one type
+R = ZZ/101[x,y,z];
+X = Proj R;
+F = OO_X^1;
+C = complex F;
+scan({F, C, complex R^1}, G -> (
+    assert(instance(G(*), SumOfTwists));
+    assert(instance(G(>=2), SumOfTwists));
+    assert((G(>=2))#0 === G);
+    assert((G(>=2))#1#0 == 2);
+    assert(ring G(*) === ring G);
+    assert(toString G(*) == toString expression G(*));
+    scan(0..2, i -> (
+        H := hh^i(G(*), Degree => 2);
+        K := hh^i(F(*), Degree => 2);
+        assert(H.cache.interval === K.cache.interval);
+        assert all({0,1}, j -> toString H#j == toString K#j);
+        assert(toString hh^i(G(>=2)) == toString hh^i(G(*)));
+        ));
+    ));
+assert(variety C(*) === X);
+assert(rank HH^0(F(>=0)) == 1);
+assert(rank Ext^0(F,F(>=0)) == 1);
+assert(try (HH^0(C(*)); false) else true);
+assert(try (HH^0(X,C(*)); false) else true);
+assert(try (Ext^0(F,C(*)); false) else true);
+///

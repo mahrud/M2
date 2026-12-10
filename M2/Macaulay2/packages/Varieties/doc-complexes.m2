@@ -218,7 +218,7 @@ Node
       euler(OO_PP1(5))
   SeeAlso
     (hh, ZZ, Complex)
-    (hh, ZZ, SumOfTwistsComplex)
+    (hh, ZZ, SumOfTwists)
     (cohomology, ZZ, SumOfTwists)
     (euler, CoherentSheaf)
 
@@ -226,7 +226,7 @@ Node
   Key
    (hh, ZZ, Complex)
    (hh, ZZ, Complex, ZZ, ZZ)
-   (hh, ZZ, SumOfTwistsComplex)
+   (hh, ZZ, Complex, LowerBound)
   Headline
     dimension of the cohomology of a projective variety with coefficients in a complex of coherent sheaves
   Description
@@ -299,17 +299,10 @@ Node
         dimension of cohomology of a projective variety with coefficients in a complex of sheaves with all twists    
     Inputs
       i:ZZ
-      C(*):SumOfTwistsComplex
+      C(*):SumOfTwists
     Outputs
-      :Sequence
-        The output describes the formal series $\sum_{j\in\mathbb{Z}} h^i(X,C(j))T^j$ by a sequence consisting of
-        some text explanation, and also:
-        the infimum of the weights j such that $H^i(X,C(j))$ is not zero (possibly $-\infty$ or,
-        if the cohomology is zero in all weights, $\infty$) as entry 1, the supremum of such weights (entry 3),
-        a rational function in $T$ (entry 5), and a rational function in $U = T^{-1}$ (entry 7),
-        such that the sum of the latter two functions
-        as Laurent series is $\sum_{j\in\mathbb{Z}} h^i(X, C(j)) T^j$. (The two functions do not overlap,
-        as formal series in $T$.)
+      H:HashTable
+        Two Laurent series with cached support bounds, as described in @TO (hh, ZZ, SumOfTwists)@.
     Description
       Text
         This command computes the dimension of the $i$th cohomology group of @TT "X"@ (sometimes called "hypercohomology")
@@ -336,7 +329,7 @@ Node
 --   Key
 --     ext
 --     (ext, ZZ, Complex, Complex)
---     (ext, ZZ, Complex, SumOfTwistsComplex)
+--     (ext, ZZ, Complex, SumOfTwists)
 --   Headline
 --     dimension of an Ext group between complexes of sheaves on a projective variety
 --   Description
@@ -386,7 +379,7 @@ Node
 --     Inputs
 --       i:ZZ
 --       C:Complex
---       D(*):SumOfTwistsComplex
+--       D(*):SumOfTwists
 --     Outputs
 --       :Sequence
 --     Description
@@ -420,20 +413,7 @@ Node
 --         hh^0(OO_PP1(*))
 --   SeeAlso
 --     (hh, ZZ, Complex)
---     (hh, ZZ, SumOfTwistsComplex)
+--     (hh, ZZ, SumOfTwists)
 --     (cohomology, ZZ, SumOfTwists)
 --     (euler, Complex)
 ///
-
-document {
-    Key => SumOfTwistsComplex,
-    Headline => "the class of all sums of twists of complexes",
-    "This class is used internally to represent an infinite direct sum of twists of a complex of coherent sheaves.",
-    EXAMPLE lines ///
-	  R = QQ[x,y,z];
-	  X = Proj R;
-	  M1 = R(-1); M0 = R(0);
-	  C1 = sheaf complex map(M0, M1, matrix(R, {{x}}))
-	  hh^0(C1(*))
-    ///
-    }

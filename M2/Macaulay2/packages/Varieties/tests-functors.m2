@@ -46,7 +46,7 @@ TEST ///
   R2 = R1/(w^2+z^3+x^5*y);
   X2 = Proj R2;
   S2 = reflexiveDifferentials X2;
-  S2series = (hh^1(S2(*)))_5;
+  S2series = (hh^1(S2(*)))#0;
   -- That should be a Divide representing sum_a h^1(S2(a)) T^a.
   S2poly = numerator S2series;
   -- That should be a Laurent polynomial in ZZ[T].
@@ -56,7 +56,7 @@ TEST ///
   R3 = R1/(w^2+z^3+x^5*y+x^4*z);
   X3 = Proj R3;
   S3 = reflexiveDifferentials X3;
-  S3series = (hh^1(S3(*)))_5;
+  S3series = (hh^1(S3(*)))#0;
   -- That should be a Divide representing sum_a h^1(S3(a)) T^a.
   S3poly = numerator S3series;
   assert(S3poly == T^0)
@@ -223,3 +223,29 @@ euler(S8,-10,10)
 hilbertSeries(Ext^1(S7,S8(>=0)),Order=>10)
 Ext^1(S7,S8)
 euler X2
+
+TEST /// -- all-twists series and their support bounds
+  R = ZZ/101[x,y,z];
+  X = Proj R;
+  F = OO_X^1;
+  scan({F, complex F}, G -> scan({-2,0,3}, a -> (
+              H := hh^0(G(*), Degree => a);
+              assert(instance(H, HashTable));
+              assert(H.cache.interval === (-a, infinity));
+              assert(H#1 === 0);
+              f := H#0; g := hilbertSeries R^{a};
+              assert(value numerator f * value denominator g == value numerator g * value denominator f);
+              H = hh^1(G(*), Degree => a);
+              assert(H.cache.interval === (infinity, -infinity));
+              assert(H#0 === 0 and H#1 === 0);
+              H = hh^2(G(*), Degree => a);
+              assert(H.cache.interval === (-infinity, -3-a));
+              assert(H#0 === 0);
+              )));
+  H = hh^1((sheaf kernel vars R)(*));
+  assert(H.cache.interval === (0,0));
+  C = (complex R^1) ++ ((complex R^1)[-2]);
+  H = hh^0(C(*));
+  assert(H.cache.interval === (-infinity, infinity));
+  assert(H#0 =!= 0 and H#1 =!= 0);
+///

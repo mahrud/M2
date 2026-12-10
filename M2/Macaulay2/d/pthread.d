@@ -30,10 +30,15 @@ startup(tb:TaskCellBody):null := (
      if notify then stderr << "--task " << tb.serialNumber << " started" << endl;
      --add thread to supervisor
 
+     oldSuppressErrors := SuppressErrors;
+     SuppressErrors = true;
      r := applyEE(f,x);
+     SuppressErrors = oldSuppressErrors;
      when r is err:Error do (
-	  printError(err);
-	  if notify then stderr << "--task " << tb.serialNumber << " ended, after an error" << endl;
+	  if taskKeepRunning(tb.task) || err.message != interruptMessage then (
+	       printError(err);
+	       if notify then stderr << "--task " << tb.serialNumber << " ended, after an error" << endl;
+	       );
 	  )
      else (
      	  tb.returnValue = r;
@@ -200,13 +205,13 @@ setupfun("schedule",schedule);
 
 taskResult(e:Expr):Expr := (
      when e is c:TaskCell do
-     if c.body.resultRetrieved then buildErrorPacket("task result already retrieved")
-     else if !taskReady(c.body.task)
-     then buildErrorPacket("task not scheduled yet")
-     else if !taskKeepRunning(c.body.task) then buildErrorPacket("task canceled")
-     else if !taskDone(c.body.task) then (
+     if c.body.resultRetrieved        then buildErrorPacket("task result already retrieved") else
+     if !taskReady(c.body.task)       then buildErrorPacket("task not scheduled yet") else
+     if !taskKeepRunning(c.body.task) then buildErrorPacket("task canceled") else
+     if !taskDone(c.body.task) then (
 	  Ccode(voidPointer, "waitOnTask(",c.body.task,")");
-	  taskResult(e))
+	  if !test(interruptedFlag) then taskResult(e)
+	  else ( clearAllFlags(); nullE ))
      else (
 	  r := c.body.returnValue;
 	  c.body.returnValue = nullE;

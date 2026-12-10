@@ -279,7 +279,9 @@ degrees Module := N -> N.cache.degrees ??= (
 module RingFamily :=
 module Ring := Module => R -> ( R.cache ??= new CacheTable ).module ??= (
     if not R.?RawRing then error "non-engine free modules with degrees not implemented yet";
-    new Module from (R, rawFreeModule(R.RawRing, 1)))
+    M := new Module from (R, rawFreeModule(R.RawRing, 1));
+    M.cache.formation = FunctionApplication { module, R };
+    M)
 
 -- Note: we do NOT cache here, because otherwise cached
 -- stuff for any kk^1 = Ext^m(F, G) will be identical!!

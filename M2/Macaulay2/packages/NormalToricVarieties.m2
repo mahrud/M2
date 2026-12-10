@@ -58,6 +58,7 @@ export {
     "isNef",  
     "isProper", 
     "isQQCartier", 
+    "isQQFano",
     "kleinschmidt",
     "makeSimplicial",
     "makeSmooth",
@@ -70,7 +71,10 @@ export {
     "toricDivisor",  
     "weightedProjectiveSpace",  
     "weilDivisorGroup",
-    -- symbols  
+    "primitiveCollections'",
+    "primitiveRelation'",
+    -- symbols
+    "PrimitiveRelations",
     "WeilToClass"
     }
 

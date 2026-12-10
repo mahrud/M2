@@ -1,4 +1,49 @@
 ------------------------------------------------------------------------------
+-- Primitive collections and relations
+------------------------------------------------------------------------------
+
+-- workaround for a weird bug in List.intersect
+intersect' = L -> if #L == 1 then L#0 else intersect L
+
+-- lists primitive collections of a toric variety
+-- see CLS Definition 5.1.5
+primitiveCollections' = method()
+primitiveCollections' NormalToricVariety := X -> (
+    -- we need the Alexander dual of the irrelevant ideal,
+    -- but ring X can't be defined before Cl X is computed.
+    -- this is just indices \ (dual monomialIdeal X)_*
+    S := degreesRing(# rays X);
+    I := dual monomialIdeal apply(max X,
+	L -> product(numgens S,
+	    i -> if isMember(i, L) then 1_S else S_i));
+    indices \ I_*)
+
+-- returns the primitive relation associated to a collection
+-- we will use this to compute rows of the map WDiv X -> Cl X
+-- see CLS Definition 6.4.10
+primitiveRelation' = method()
+primitiveRelation'(NormalToricVariety, List) := (X, L) -> (
+    X.cache.PrimitiveRelations ??= new MutableHashTable;
+    X.cache.PrimitiveRelations#L ??= (
+	WDiv := weilDivisorGroup X;
+	A := matrix transpose rays X ** QQ;
+	I := matrix { sum entries id_WDiv^L };
+	s := A * transpose I;
+	-- shortcut for the case when the rays cancel
+	if s == 0 then return first entries I;
+	-- when X is simplicial and complete then the sum s
+	-- will be in the relative interior of a cone of X
+	-- with unique and nonnegative coefficients
+	c := for sigma in max X do (
+	    v := flatten entries(s // A_sigma);
+	    if any(v, c -> c < 0) then continue;
+	    break sum(sigma, v, (i, c) -> c * WDiv^{i}));
+	b := first entries(I - c);
+	d := lcm apply(b, denominator);
+	entries lift(d * vector b, ZZ))
+    )
+
+------------------------------------------------------------------------------
 -- Toric Divisors and Related Groups
 ------------------------------------------------------------------------------
 -- divisor, class, and Picard groups
@@ -10,8 +55,13 @@ classGroup NormalToricVariety := Module => (
     	clX := prune rawClX;
     	-- we also compute the map to the group of Weil divisors
     	wDiv := weilDivisorGroup X;
-    	if X.cache.?fromWDivToCl then A := matrix X.cache.fromWDivToCl
-    	else A =  matrix (clX.cache.pruningMap)^(-1);
+	A := if X.cache.?fromWDivToCl then matrix X.cache.fromWDivToCl
+	-- TODO: is simplicial or complete/semiprojective sufficient?
+	-- FIXME: we can't call isProjective, because it calls classGroup!
+	-- so for now we at least call isComplete, but is that enough?
+	--else if isSmooth X and isComplete X then matrix apply(
+	--    primitiveCollections' X, PC -> primitiveRelation'(X, PC))
+	else matrix inverse clX.cache.pruningMap;
     	X.cache.fromWDivToCl = map(clX, wDiv, A);	  
     	clX 
 	)
@@ -82,15 +132,14 @@ cartierDivisorGroup NormalToricVariety := Module => (
 	-- inclusionMap * matrix apply(# max X, i -> {id_(charLat)}) == matrix rays X
     	inclusionMap := matrix for i from 0 to n-1 list (
     	    seen := false;    	    
-    	    for sigma in coneList list (
-	    	if member (i,sigma) then (
-	    	    coeff := if seen then 0 else (
+	    for sigma in coneList list map(ZZ^1, charLat / perpTab#sigma,
+		if not member(i, sigma) then 0 else (
+		    coeff := if seen then 0 else (
 		    	seen = true;
 		    	1
 			);
-	    	    coeff * map (ZZ^1, charLat / perpTab#sigma, transpose raysMat_{i})
+		    coeff * transpose raysMat_{i}
 		    )
-	    	else map (ZZ^1, charLat / perpTab#sigma, 0)
 		)
 	    );
     	X.cache.fromCDivToWDiv = map (weilDivisorGroup X, cDiv,
@@ -139,13 +188,17 @@ fromCDivToPic NormalToricVariety := Matrix => X -> (
     X.cache.fromCDivToPic 
     );
 
-effCone NormalToricVariety := (cacheValue symbol effCone) (X -> convexHull(matrix{0_( classGroup X)}, effGenerators X))
-nefCone NormalToricVariety := (cacheValue symbol nefCone) (X -> convexHull(matrix{0_(picardGroup X)}, nefGenerators X))
+effCone NormalToricVariety := X -> X.cache.effCone ??= coneFromVData map(classGroup X, , effGenerators X)
+nefCone NormalToricVariety := X -> X.cache.nefCone ??= (
+    N := fromPicToCl X * nefGenerators X;
+    M := intersection(coneFromVData effGenerators X, coneFromVData N);
+    coneFromVData map(classGroup X, , rays M))
 
 effGenerators NormalToricVariety := fromWDivToCl
 nefGenerators NormalToricVariety := Matrix => (cacheValue symbol nefGenerators) (X -> (
     if isDegenerate X then 
 	error "-- not implemented for degenerate varieties";
+    -- c.f. CLS Lemma 6.3.19
     clX := classGroup X;
     if clX == 0 then return matrix {{}};
     if not isFreeModule clX then (
@@ -156,7 +209,9 @@ nefGenerators NormalToricVariety := Matrix => (cacheValue symbol nefGenerators) 
 	)
     else torsionlessCoord = toList (0.. rank clX - 1);
     galeDualMatrix := matrix (fromWDivToCl X)^torsionlessCoord;
-    innerNormals := matrix {for sigma in max X list (
+    -- TODO: why does this give the outer normals for hirzebruch?
+    innerNormals := matrix {
+	for sigma in max X list (
 	    sigma' := select(# rays X, i -> not member(i, sigma));
 	    dualCone := fourierMotzkin galeDualMatrix_sigma';
 	    dualCone#0 | dualCone#1 | -dualCone#1 
@@ -164,6 +219,7 @@ nefGenerators NormalToricVariety := Matrix => (cacheValue symbol nefGenerators) 
 	};
     coneGens := fourierMotzkin innerNormals;
     coneGens = coneGens#0 | coneGens#1 | - coneGens#1;
+    -- TODO: the code above is duplicated in isProjective. What name can we give it?
     if not isFreeModule clX then (
     	rowCounter := 0;
 	coneGens = matrix for i to rank target smithMatrix - 1 list (
@@ -195,10 +251,10 @@ expression ToricDivisor := Expression => D -> (
     if S === {} then return expression 0;
     Sum apply(S, j -> (
 	    coeff := expression abs(D#j);
-	    if D#j === -1 then Minus Subscript{divisorSymbol, j}
-	    else if D#j < 0 then Minus {coeff * Subscript{divisorSymbol, j}}
-	    else if D#j === 1 then Subscript{divisorSymbol, j}
-	    else coeff * Subscript{divisorSymbol, j} 
+	    if D#j == -1 then Minus Subscript{divisorSymbol, j}
+	    else if D#j < 0 then Minus {coeff Subscript{divisorSymbol, j}}
+	    else if D#j == 1 then Subscript{divisorSymbol, j}
+	    else coeff Subscript{divisorSymbol, j}
 	    )
 	)
     );  
@@ -218,7 +274,7 @@ entries ToricDivisor := List => D -> apply (# rays variety D, i -> D#i)
 vector ToricDivisor := Vector => D -> vector entries D
 support ToricDivisor := List => D -> (
     n := # rays variety D;
-    select ( toList (0..n-1), i -> D#i =!= 0)
+    select ( toList (0..n-1), i -> D#i != 0)
     );
 degree ToricDivisor := D -> entries ( (fromWDivToCl variety D) * (vector D));
 
@@ -232,7 +288,7 @@ monomials ToricDivisor := List => opts -> D -> (
     coeff := matrix vector D;
     points := if isEmpty P then {} else latticePoints P;
     sort for v in points list (
-	e := flatten entries (degs * v + coeff);
+	e := flatten entries sub(degs * v + coeff, ZZ);
 	S_e
 	)
     );
@@ -344,8 +400,8 @@ smallAmpleToricDivisor = method (
 
 smallAmpleToricDivisor (ZZ, ZZ) := ToricDivisor => opts -> (d, i) -> (
     if i < 0 then error "-- expected nonnegative index";
-    if d < 1 then error "-- expected a positive dimension";
-    if d > 3 then error "-- expected the dimension to be at most 3";
+    if d < 2 then error "-- expected the dimension 2 <= d <= 3";
+    if d > 3 then error "-- expected the dimension 2 <= d <= 3";
     if d === 2 and i > 40 then 
 	error "-- there are currently only 41 small smooth toric surfaces";
     if d === 3 and i > 102 then 
@@ -368,8 +424,7 @@ ToricDivisor == ToricDivisor := Boolean => (D, E) ->
 ToricDivisor == ZZ := Boolean => (D, m) -> (
     if m =!= 0 then 
 	error "attempted to compare a divisor with a nonzero integer";
-    all(entries D, e -> e === 0)
-    );
+    all(entries D, zero))
 ZZ == ToricDivisor := Boolean => (m, D) -> D == m   
 
 ToricDivisor + ToricDivisor := ToricDivisor => (D,E) -> (
@@ -408,7 +463,7 @@ isEffective ToricDivisor := Boolean => D -> all (entries D, i -> i >= 0)
 
 isCartier = method ()
 isCartier ToricDivisor := Boolean => D -> 
-    matrix vector D % fromCDivToWDiv variety D == 0
+    matrix vector D % promote(fromCDivToWDiv variety D, ring vector D) == 0
 
 isQQCartier = method ()
 isQQCartier ToricDivisor := Boolean => D -> (
@@ -428,11 +483,14 @@ isQQCartier ToricDivisor := Boolean => D -> (
 cartierCoefficients = method ()
 cartierCoefficients ToricDivisor := List => D -> (
     X := variety D;
-    rayMatrix := matrix rays X;
-    coeffs := transpose (matrix {entries D});
+    -- if D is QQ-Cartier, this should tensor with QQ
+    coeffs := transpose matrix {entries D};
+    rayMatrix := (matrix rays X) ** ring coeffs;
+    --assert all(max X, sigma -> remainder(coeffs^sigma, rayMatrix^sigma) == 0);
     apply (max X, sigma -> coeffs^sigma // rayMatrix^sigma)
     );
 
+-- TODO: combine the code here with isAmple
 isNef = method ()
 isNef ToricDivisor := Boolean => D -> (
     X := variety D;
@@ -442,6 +500,7 @@ isNef ToricDivisor := Boolean => D -> (
     if dim X === 1 then return sum entries D >= 0;
     -- a torus-invariant divisor is nef if and only if the intersection with
     -- every torus-invariant curve is nonnegative
+    -- TODO: this fails if D is Weil but not Cartier
     m := cartierCoefficients D;
     coneList := max X;
     rayMatrix := matrix rays X;
@@ -492,6 +551,7 @@ isVeryAmple ToricDivisor := {} >> o -> D -> (
     if not isAmple D then return false;
     if isSmooth variety D then return true;    
     V := vertices D;
+    if V === null then return false;
     n := numColumns V;
     d := numRows V;
     L := latticePoints D;
@@ -505,9 +565,12 @@ isVeryAmple ToricDivisor := {} >> o -> D -> (
 	)
     );
      
-isFano = method ()
-isFano NormalToricVariety := Boolean => X -> isAmple (- toricDivisor X)
+isFano = method()
+isFano NormalToricVariety := Boolean => X -> X.cache.isFano ??= isAmple(- toricDivisor X)
 
+isQQFano = method()
+isQQFano NormalToricVariety := Boolean => X -> X.cache.isQQFano ??= (
+    contains(polytope(-toricDivisor X), convexHull matrix{0_(QQ^(dim X))}))
 
 ------------------------------------------------------------------------------
 -- Polyhedral features of a toric divisor
@@ -518,8 +581,8 @@ vertices ToricDivisor := Matrix => D -> (
     X := variety D;
     if not isComplete X then 
     	error "-- expected a divisor on a complete toric variety";
-    if not isEffective D then return null;
     d := dim X;
+    if not isEffective D then return map(ZZ^d, ZZ^0, 0);
     V := transpose (matrix vector D | matrix rays variety D);
     V = V | transpose matrix {{1} | toList(d:0)};
     -( (fourierMotzkin V)#0)^{1..d} 
@@ -527,7 +590,7 @@ vertices ToricDivisor := Matrix => D -> (
 
 latticePoints ToricDivisor := Matrix => D -> (
     V := vertices D;
-    if V === null then return null;
+    if numColumns V <= 1 then return V;
     c := matrix(vector \ latticePoints convexHull V);
     c_(sortColumns c) 
     );

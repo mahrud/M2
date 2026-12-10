@@ -25,49 +25,211 @@
 #include <vector>
 typedef mpz_class Integer;
 
+/* Interrupting a libnormaliz computation.
+ *
+ * polls the signal-safe flag libnormaliz::nmz_interrupted and raises
+ * libnormaliz::InterruptException.  Macaulay2's SIGINT handler sets that flag
+ * (interrupt_handler in Macaulay2/bin/main.cpp), so the two halves are already
+ * wired together -- but nothing between here and the interpreter is compiled
+ * with exception handling, so an InterruptException that escapes one of the
+ * entry points below reaches std::terminate instead, and Macaulay2 dies with
+ *
+ *   terminate called after throwing an instance of
+ *   'libnormaliz::InterruptException'
+ *
+ * rather than returning to the prompt.  Note InterruptException derives from
+ * NormalizException, which derives from std::exception directly and *not* from
+ * std::runtime_error, so neither the exc::engine_error nor the
+ * std::runtime_error clauses used elsewhere in this file catch it.
+ *
+ * The flag is sticky: libnormaliz never clears it, and clearing it is the
+ * caller's job.  Without that, the first interrupt of a session would make
+ * every later libnormaliz call throw immediately.
+ */
+
+// The flag is sticky so before entering libnormaliz we clear old interrupts
+static inline void clearNormalizInterrupt() { libnormaliz::nmz_interrupted = 0; }
+
+// Declared thread-local in bin/main.cpp; tells interrupt_handler whether this
+// thread is currently inside libnormaliz.
+extern thread_local bool normalizComputationActive;
+
+// RAII so the flag is cleared on every exit path, not just the ones CATCH_NORMALIZ catches.
+struct NormalizActiveGuard
+{
+  NormalizActiveGuard() { normalizComputationActive = true; }
+  ~NormalizActiveGuard() { normalizComputationActive = false; }
+};
+
+// Use to close a try block that entered libnormaliz.  Three cases, and they
+// have to stay distinct: an interrupt is the interpreter's to report, since
+// the same signal handler already set Macaulay2's own interrupted flag and an
+// error message here would only mask it; a Normaliz complaint (bad input, not
+// computable, arithmetic overflow) becomes an ordinary engine error; and
+// anything else would otherwise reach std::terminate.
+#define CATCH_NORMALIZ(failure, where)        \
+  catch (const libnormaliz::InterruptException &) \
+    {                                         \
+      ERROR(where " interrupted");            \
+      return failure;                         \
+    }                                         \
+  catch (const std::exception &e)             \
+    {                                         \
+      ERROR(e.what());                        \
+      return failure;                         \
+    }
+
+namespace {
+
+libnormaliz::ConeProperties rawNormalizComputation(
+    libnormaliz::ConeProperty::Enum property, int strategy)
+{
+  libnormaliz::ConeProperties computation(property);
+  switch (strategy)
+    {
+    case RawHilbertBasisDefault:
+      computation.set(libnormaliz::ConeProperty::DefaultMode);
+      break;
+    case RawHilbertBasisDual:
+      computation.set(libnormaliz::ConeProperty::DualMode);
+      break;
+    case RawHilbertBasisPrimal:
+      computation.set(libnormaliz::ConeProperty::PrimalMode);
+      break;
+    case RawHilbertBasisPrimalBottom:
+      computation.set(libnormaliz::ConeProperty::PrimalMode);
+      computation.set(libnormaliz::ConeProperty::BottomDecomposition);
+      break;
+    case RawHilbertBasisPrimalNoBottom:
+      computation.set(libnormaliz::ConeProperty::PrimalMode);
+      computation.set(libnormaliz::ConeProperty::NoBottomDec);
+      break;
+    default:
+      throw std::invalid_argument("invalid Normaliz strategy");
+    }
+  return computation;
+}
+
+struct RawNormalizThreadLimitGuard {
+  int old;
+  bool active;
+
+  explicit RawNormalizThreadLimitGuard(int requested)
+    : old(0), active(requested > 0)
+  {
+    if (active)
+      old = libnormaliz::set_thread_limit(requested);
+  }
+
+  ~RawNormalizThreadLimitGuard()
+  {
+    if (active)
+      libnormaliz::set_thread_limit(old);
+  }
+};
+
+libnormaliz::Matrix<Integer> rawNormalizRays(const Matrix *C)
+{
+  const size_t c = C->n_cols();
+  const size_t r = C->n_rows();
+  libnormaliz::Matrix<Integer> rays(r, c);
+  for (size_t i = 0; i < r; i++)
+    for (size_t j = 0; j < c; j++)
+      rays[i][j] = static_cast<Integer>(C->elem(i, j).get_mpz());
+  return rays;
+}
+
+const Matrix *rawNormalizMatrix(const Ring *R,
+                                const std::vector<std::vector<Integer>>& rows,
+                                size_t c)
+{
+  MatrixConstructor mat(R->make_FreeModule(rows.size()), c);
+  for (size_t i = 0; i < rows.size(); i++)
+    for (size_t j = 0; j < c; j++)
+      {
+        mpz_ptr z = newitem(__mpz_struct);
+        mpz_init_set(z, rows[i][j].get_mpz_t());
+        mpz_reallocate_limbs(z);
+        mat.set_entry(i, j, ring_elem(z));
+      }
+  return mat.to_matrix();
+}
+
+}
+
 /**
  * \ingroup cones
  */
 
-const Matrix /* or null */ *rawFourierMotzkin(const Matrix *C)
+const Matrix /* or null */ *rawFourierMotzkin(const Matrix *A, const Matrix *B)
 {
+  clearNormalizInterrupt();
+  NormalizActiveGuard normalizActiveGuard;
   try
     {
       // TODO: generalize the input type, in particular to allow lineality space
-      const Ring *R = C->get_ring();
-      const size_t c = C->n_cols();  // rank of ambient lattice
-      const size_t r = C->n_rows();  // number of cone inequalities
+      const Ring *R = A->get_ring();
+      const size_t c = A->n_cols();  // rank of ambient lattice
+      const size_t r = A->n_rows();  // number of cone inequalities
 
       auto ineqs = libnormaliz::Matrix<Integer>(r, c);
       for (size_t i = 0; i < r; i++)
         for (size_t j = 0; j < c; j++)
 	  // libnormaliz uses A*x >= 0, Macaulay2 uses A*x <= 0
-          ineqs[i][j] = (-1) * static_cast<Integer>(C->elem(i, j).get_mpz());
+          ineqs[i][j] = (-1) * static_cast<Integer>(A->elem(i, j).get_mpz());
 
-      auto cone = libnormaliz::Cone<Integer>(libnormaliz::Type::inequalities, ineqs);
+      const size_t c2 = B->n_cols();  // rank of ambient lattice
+      const size_t r2 = B->n_rows();  // number of cone equations
+
+      auto eqs = libnormaliz::Matrix<Integer>(r2, c2);
+      for (size_t i = 0; i < r2; i++)
+        for (size_t j = 0; j < c2; j++)
+          eqs[i][j] = static_cast<Integer>(B->elem(i, j).get_mpz());
+
+      auto cone = libnormaliz::Cone<Integer>(
+        libnormaliz::Type::inequalities, ineqs,
+        libnormaliz::Type::equations, eqs);
       auto rays = cone.getExtremeRays();
-      size_t n = rays.size();  // number of extremal rays
+      auto span = cone.getMaximalSubspace();
+      size_t m = rays.size();  // number of extremal rays
+      size_t n = span.size();  // number of maximal subspaces
 
-      MatrixConstructor mat(R->make_FreeModule(n), c);
-      for (size_t i = 0; i < n; i++)
-        for (size_t j = 0; j < c; j++)
-          {
-            mpz_ptr z = newitem(__mpz_struct);
-            mpz_init_set(z, rays[i][j].get_mpz_t());
-            mpz_reallocate_limbs(z);
-            mat.set_entry(i, j, ring_elem(z));
-          }
+      // TODO: how can we return two separate matrices?
+      // currently last row is wasted to return the number m
+      MatrixConstructor mat(R->make_FreeModule(m + n + 1), c);
+      mpz_ptr z = newitem(__mpz_struct);
+      mpz_init_set_ui(z, (unsigned int) m);
+      mat.set_entry(m + n, 0, ring_elem(z));
+      for (size_t j = 0; j < c; j++)
+	{
+	  for (size_t i = 0; i < m; i++)
+	    {
+	      mpz_ptr z = newitem(__mpz_struct);
+	      mpz_init_set(z, rays[i][j].get_mpz_t());
+	      mpz_reallocate_limbs(z);
+	      mat.set_entry(i, j, ring_elem(z));
+	    }
+	  for (size_t i = 0; i < n; i++)
+	    {
+	      mpz_ptr z = newitem(__mpz_struct);
+	      mpz_init_set(z, span[i][j].get_mpz_t());
+	      mpz_reallocate_limbs(z);
+	      mat.set_entry(i + m, j, ring_elem(z)); // shifted by m
+	    }
+	}
 
       return mat.to_matrix();
-  } catch (const exc::engine_error &e)
-    {
-      ERROR(e.what());
-      return nullptr;
   }
+  CATCH_NORMALIZ(nullptr, "rawFourierMotzkin")
 }
 
-const Matrix /* or null */ *rawHilbertBasis(const Matrix *C)
+const Matrix /* or null */ *rawHilbertBasis(const Matrix *C,
+                                            int strategy,
+                                            int threads,
+                                            bool verbose)
 {
+  clearNormalizInterrupt();
+  NormalizActiveGuard normalizActiveGuard;
   try
     {
       // TODO: Check that C is over ZZ
@@ -76,35 +238,85 @@ const Matrix /* or null */ *rawHilbertBasis(const Matrix *C)
       // algebraic number fields embedded in RR
       const Ring *R = C->get_ring();
       const size_t c = C->n_cols();  // rank of ambient lattice
-      const size_t r = C->n_rows();  // number of cone rays
-
-      auto rays = libnormaliz::Matrix<Integer>(r, c);
-      for (size_t i = 0; i < r; i++)
-        for (size_t j = 0; j < c; j++)
-          rays[i][j] = static_cast<Integer>(C->elem(i, j).get_mpz());
+      auto rays = rawNormalizRays(C);
+      auto computation = rawNormalizComputation(
+        libnormaliz::ConeProperty::HilbertBasis, strategy);
+      RawNormalizThreadLimitGuard thread_limit_guard(threads);
 
       auto cone = libnormaliz::Cone<Integer>(libnormaliz::Type::cone, rays);
-      // cone.compute(libnormaliz::ConeProperty::HilbertBasis,
-      //              libnormaliz::ConeProperty::DefaultMode);
+      cone.setVerbose(verbose);
+      cone.compute(computation);
       auto HB = cone.getHilbertBasis();
-      size_t n = HB.size();  // number of basis elements
-
-      MatrixConstructor mat(R->make_FreeModule(n), c);
-      for (size_t i = 0; i < n; i++)
-        for (size_t j = 0; j < c; j++)
-          {
-            mpz_ptr z = newitem(__mpz_struct);
-            mpz_init_set(z, HB[i][j].get_mpz_t());
-            mpz_reallocate_limbs(z);
-            mat.set_entry(i, j, ring_elem(z));
-          }
-
-      return mat.to_matrix();
-  } catch (const exc::engine_error &e)
-    {
-      ERROR(e.what());
-      return nullptr;
+      return rawNormalizMatrix(R, HB, c);
   }
+  CATCH_NORMALIZ(nullptr, "rawHilbertBasis")
+}
+
+const Matrix *rawNormalizDeg1Elements(const Matrix *C,
+                              int strategy,
+                              int threads,
+                              bool verbose)
+{
+  clearNormalizInterrupt();
+  try
+    {
+      const Ring *R = C->get_ring();
+      const size_t c = C->n_cols();
+      auto rays = rawNormalizRays(C);
+      auto computation = rawNormalizComputation(
+        libnormaliz::ConeProperty::Deg1Elements, strategy);
+      RawNormalizThreadLimitGuard thread_limit_guard(threads);
+      auto cone = libnormaliz::Cone<Integer>(libnormaliz::Type::cone, rays);
+      cone.setVerbose(verbose);
+      cone.compute(computation);
+      return rawNormalizMatrix(R, cone.getDeg1Elements(), c);
+    }
+  CATCH_NORMALIZ(nullptr, "rawNormalizDeg1Elements")
+}
+
+bool rawNormalizIsIntegrallyClosed(const Matrix *C,
+                           int strategy,
+                           int threads,
+                           bool verbose)
+{
+  clearNormalizInterrupt();
+  try
+    {
+      auto rays = rawNormalizRays(C);
+      auto computation = rawNormalizComputation(
+        libnormaliz::ConeProperty::IsIntegrallyClosed, strategy);
+      RawNormalizThreadLimitGuard thread_limit_guard(threads);
+      auto cone = libnormaliz::Cone<Integer>(libnormaliz::Type::cone, rays);
+      cone.setVerbose(verbose);
+      cone.compute(computation);
+      return cone.isIntegrallyClosed();
+    }
+  CATCH_NORMALIZ(false, "rawNormalizIsIntegrallyClosed")
+}
+
+const Matrix *rawNormalizWitnessNotIntegrallyClosed(const Matrix *C,
+                                            int strategy,
+                                            int threads,
+                                            bool verbose)
+{
+  clearNormalizInterrupt();
+  try
+    {
+      const Ring *R = C->get_ring();
+      const size_t c = C->n_cols();
+      auto rays = rawNormalizRays(C);
+      auto computation = rawNormalizComputation(
+        libnormaliz::ConeProperty::WitnessNotIntegrallyClosed, strategy);
+      RawNormalizThreadLimitGuard thread_limit_guard(threads);
+      auto cone = libnormaliz::Cone<Integer>(libnormaliz::Type::cone, rays);
+      cone.setVerbose(verbose);
+      cone.compute(computation);
+      auto witness = cone.getWitnessNotIntegrallyClosed();
+      if (witness.empty()) return nullptr;
+      std::vector<std::vector<Integer>> rows { witness };
+      return rawNormalizMatrix(R, rows, c);
+    }
+  CATCH_NORMALIZ(nullptr, "rawNormalizWitnessNotIntegrallyClosed")
 }
 
 // Keep this in sync with the typedef in Macaulay2/e/computeGV.hpp.
@@ -275,6 +487,8 @@ MutableMatrix *rawLatticePoints(const Matrix *A,
 // above, where the entries and bounds need to be 32 bit integers.
 MutableMatrix *rawLatticePointsNormaliz(const Matrix *A, const Matrix *b)
 {
+  clearNormalizInterrupt();
+  NormalizActiveGuard normalizActiveGuard;
   try
     {
       const size_t n_hyps = A->n_rows();
@@ -318,11 +532,8 @@ MutableMatrix *rawLatticePointsNormaliz(const Matrix *A, const Matrix *b)
           M->set_entry(j, i,
                        globalZZ->from_int(result.points[i][j].get_mpz_t()));
       return M;
-  } catch (const std::runtime_error &e)
-    {
-      ERROR(e.what());
-      return nullptr;
   }
+  CATCH_NORMALIZ(nullptr, "rawLatticePointsNormaliz")
 }
 
 // This function attempts to find an interior point of the cone `Ax <= 0`.
@@ -381,5 +592,44 @@ MutableMatrix /* or null */ *rawConeInteriorPoint(const Matrix *A)
     {
       ERROR(e.what());
       return nullptr;
+  }
+}
+
+M2_bool rawConeContains(const Matrix *C, const Matrix *deg)
+{
+  try
+    {
+      const size_t c = C->n_cols();
+      const size_t r = C->n_rows();
+
+      if (deg->n_rows() != 1)
+        {
+          ERROR("expected a 1 x n matrix for degree, but got %d x %d",
+                deg->n_rows(),
+                deg->n_cols());
+          return false;
+        }
+      if (deg->n_cols() != c)
+        {
+          ERROR("cone facets have length %d, but degree has length %d",
+                static_cast<int>(c),
+                deg->n_cols());
+          return false;
+        }
+
+      for (size_t i = 0; i < r; i++)
+        {
+          Integer sum = 0;
+          for (size_t j = 0; j < c; j++)
+            sum += static_cast<Integer>(C->elem(i, j).get_mpz()) *
+                   static_cast<Integer>(deg->elem(0, j).get_mpz());
+          if (sum < 0) return false;
+        }
+
+      return true;
+  } catch (const exc::engine_error &e)
+    {
+      ERROR(e.what());
+      return false;
   }
 }

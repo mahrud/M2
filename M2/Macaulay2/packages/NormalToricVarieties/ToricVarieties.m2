@@ -3,6 +3,8 @@
 ------------------------------------------------------------------------------
 KK = QQ  -- global base ring
 
+importFrom_Core { "raw", "rawSimplicialFan", "rawSmoothFan" }
+
 --- kludge to access parts of the 'Core'
 hasAttribute = value Core#"private dictionary"#"hasAttribute";
 getAttribute = value Core#"private dictionary"#"getAttribute";
@@ -280,6 +282,10 @@ kleinschmidt (ZZ, List) := NormalToricVariety => opts -> (d,a) -> (
 	)
     );
 
+-- given a normal toric variety and one of its maximal cones,
+-- returns the corresponding locally affine toric variety
+affine = (X, sigma) -> normalToricVariety(
+    (rays X)_sigma, {toList(0..#sigma-1)})
 
 ------------------------------------------------------------------------------
 -- Products of normal toric varieties
@@ -487,6 +493,8 @@ isComplete NormalToricVariety := Boolean => (
 isProjective NormalToricVariety := Boolean => (
     cacheValue symbol isProjective) (
     X -> (
+	-- TODO: use CLS Prop. 6.3.24: a complete and simplicial toric variety X
+	-- is projective if and only if Nef(X) has full dimension in Pic(X) \otimes \RR.
     	if not isComplete X then return false;
     	-- projectivity is checked using Gale duality; see Theorem~V.4.8 in
     	-- Ewald's "Combinatorial convexity and algebraic geometry"
@@ -508,12 +516,14 @@ isProjective NormalToricVariety := Boolean => (
 	    };
 	coneGens := fourierMotzkin outerNormals;
 	coneGens = (coneGens#0 | coneGens#1);
+	-- TODO: the code above is duplicated in nefGenerators. What name can we give it?
 	if coneGens == 0 then return false;
 	0 == (fromPicToCl X)^torsionlessCoord % coneGens 
 	)
     );
 
-
+isSemiprojective = method()
+isSemiprojective NormalToricVariety := Boolean => X -> ()
 
 -- THIS METHOD IS NOT EXPORTED
 facesOfCone = method ()
@@ -550,41 +560,33 @@ facesOfCone (Matrix, List) := HashTable => (R, s) -> (
 	);
     d = numRows R - d;
     new HashTable from apply(keys faceTable, f -> {f,d+faceTable#f}));
--- Given a list 'L' whose entries label rays in a simplicial cone and an
--- integer 'i' which is the codimension of the cone, this method makes a
--- HashTable whose keys label the faces and values give the codimension, In
--- the simplicial case, we don't actually need the rays of the cone.
-facesOfCone (List,ZZ) := (L,i) -> new HashTable from 
-    apply (drop (subsets (L), 1), s -> {s,#L-#s+i});
 
-orbits = method ()   
-orbits NormalToricVariety := HashTable => (
-    cacheValue symbol orbits) (
-    X -> (
-    	hTable := new HashTable;
-    	raysMatrix := transpose matrix rays X; 
-    	d := dim X;
-    	if isSimplicial X and not isDegenerate X then (
-      	    for s in max X do (
-		hTable = merge(hTable, facesOfCone (s, d - rank raysMatrix_s), 
-		    (p,q) -> p
-		    )
-		)
-	    )
-    	else for s in max X do (
-	    hTable = merge(hTable, facesOfCone (raysMatrix_s,s), (p,q) -> p));
-    	O := new MutableHashTable from apply (d+1, i -> {i,{}});
-    	for k in keys hTable do O#(hTable#k) = O#(hTable#k) | {k};
-    	new HashTable from apply (keys O, k -> {k, sort O#k}) | {{d,{{}}}} 
-	)
-    );
-orbits (NormalToricVariety, ZZ) := List => (X,i) -> (
-    if i < 0 or i > dim X then 
-    	error "-- expected a nonnegative integer that is at most the dimension";
-    O := orbits X;
-    O#i
-    )
 
+orbits = method()
+orbits(NormalToricVariety, ZZ) := List => (X,i) -> (
+    d := dim X;
+    if d < i or i < 0 then error "orbits expected a nonnegative integer that is at most the dimension";
+    if X.cache.?orbits or not isSimplicial X or isDegenerate X then return (orbits X)#i;
+    -- i is the dimension of the orbit, i.e. the codimension of the cone in the
+    -- ambient lattice, so a face of a simplicial cone qualifies when it has
+    -- d - i rays.  Note this is not #sigma - i: the maximal cones of an
+    -- incomplete fan need not have dimension d.
+    X.cache#(symbol orbits, i) ??= sort unique flatten for sigma in max X list subsets(sigma, d - i))
+orbits NormalToricVariety := HashTable => X -> X.cache.orbits ??= (
+    hTable := new MutableHashTable; -- tau => codim(tau)
+    raysMatrix := transpose matrix rays X;
+    if isSimplicial X and not isDegenerate X
+    then for sigma in max X do apply(subsets sigma, tau -> hTable#tau ??= dim X - #tau)
+    else (
+	for sigma in max X do hTable = merge(hTable, facesOfCone(raysMatrix_sigma, sigma), first);
+	-- facesOfCone walks down from the facets and stops before the empty
+	-- intersection, so it never reports the empty face; but the empty cone is
+	-- a face of every fan and is the dense torus orbit, of dimension dim X.
+	-- The simplicial branch above already gets it from subsets sigma.
+	hTable = merge(hTable, hashTable {{} => dim X}, first));
+    -- sort: keys of a MutableHashTable come out in an unspecified order, and
+    -- the (NormalToricVariety, ZZ) branch above returns its cones sorted.
+    partition(tau -> hTable#tau, sort keys hTable, toList(0..dim X)))
 
 
 ------------------------------------------------------------------------------
@@ -635,11 +637,40 @@ regularSubdivisionLocal (NormalToricVariety, List, List) := (X,s,w) -> (
     Y 
     );    
 
+packEngineCones = cones -> {#cones} | flatten apply(cones, sigma -> {#sigma} | sigma)
+unpackEngineFan = M -> (
+    -- note: rows of M are zero padded out to a common width, so the range
+    -- passed to take must be exact; {2, 1+row#1} is row#1 entries, inclusive.
+    rows := entries M;
+    raylist  := new MutableList;
+    conelist := new MutableList;
+    for row in rows do (
+        -- [0, dimension, coordinates of rho]
+        if row#0 == 0 then  raylist##raylist  = take(row, {2, 1+row#1});
+        -- [1, numgens, ray indices in sigma]
+        if row#0 == 1 then conelist##conelist = take(row, {2, 1+row#1});
+        );
+    (toList raylist, toList conelist))
+
 makeSimplicial = method (
     TypicalValue => NormalToricVariety,
     Options => {Strategy => 0}
     )
 makeSimplicial NormalToricVariety := opts -> X -> (
+    -- documented contract: an already simplicial X is returned as is.  The
+    -- Greedy loop below does this on its own by never entering its body, but
+    -- the engine path always rebuilds, so short circuit here for both.
+    if isSimplicial X then return X;
+    if opts.Strategy =!= "Greedy" then (
+        M := map(ZZ, rawSimplicialFan(raw matrix rays X,
+            packEngineCones max X, opts.Strategy, 0, 0, 0, debugLevel > 2));
+        (raylist, conelist) := unpackEngineFan M;
+        Z := normalToricVariety(raylist, conelist,
+            CoefficientRing => X.cache.CoefficientRing,
+            Variable        => X.cache.Variable);
+        Z.cache.toricBlowup = X;
+        return Z
+        );
     Y := X;
     while true do (
 	coneList := max Y;
@@ -659,7 +690,11 @@ makeSimplicial NormalToricVariety := opts -> X -> (
       	    	n := #s;
       	    	m := (n // 10) + 1;
       	    	w := apply (n, i -> random (2,100*m));
-      	    	Y = regularSubdivisionLocal (Y,s,w) )));
+                Y0 := Y;
+                Y = regularSubdivisionLocal (Y,s,w);
+                Y.cache.toricBlowup = Y0)
+            )
+        );
     Y 
     );
 
@@ -677,20 +712,21 @@ toricBlowup = method(Options => { WeilToClass => null })
 toricBlowup(List, NormalToricVariety)       := NormalToricVariety => opts -> (s, X) -> (
     toricBlowup(s, X, makePrimitive sum ((rays X)_s), opts))
 toricBlowup(List, NormalToricVariety, List) := NormalToricVariety => opts -> (s, X, v) -> (
-    coneList := max X;
-    starIndex := positions (coneList, t -> all (s, i -> member (i,t)));
-    star := coneList_starIndex;
-    rayMatrix := transpose matrix rays X;
+    s = sort s;
     d := dim X;
-    clStar := {};
-    for t in star do (
-    	c := 1 + d - rank rayMatrix_t;
-    	clStar = clStar | select (orbits(X,c), r -> all (r, j -> member(j,t)))
-	);
+    coneList := max X;
+    star := select(coneList, tau -> isSubset(s, tau));
+    rayMatrix := transpose matrix rays X;
+    clStar := flatten if isSimplicial X and not isDegenerate X
+    then apply(star, tau -> subsets(tau, #tau - 1))
+    -- TODO: probably can do something better in the non-simplicial case, too
+    -- e.g. cache facesOfCone for each sigma in X, then call that here instead
+    else apply(star, tau -> select(orbits(X, 1 + d - rank rayMatrix_tau), orbit -> isSubset(orbit, tau)));
     clStar = unique clStar;
-    n := #rays X;
-    coneList = coneList_(select (#coneList, i -> not member (i, starIndex)));
+    coneList = coneList - set star;
     if #s === 1 then (
+        -- FIXME: how can I blow-up a cone over a square
+        -- by just dividing it into two cones over triangles?
     	coneList' := for t in clStar list (
       	    if member (s#0,t) then continue
       	    else sort (t | s)
@@ -702,10 +738,8 @@ toricBlowup(List, NormalToricVariety, List) := NormalToricVariety => opts -> (s,
         Z.cache.toricBlowup = X;
         return Z
 	);
-    coneList' = for t in clStar list (
-	if all (s, i -> member (i,t)) then continue
-	else t | {n}
-	);
+    n := #rays X;
+    coneList' = for t in clStar list if isSubset(s, t) then continue else append(t, n);
     Z = normalToricVariety(rays X | {v}, coneList | coneList',
 	CoefficientRing => X.cache.CoefficientRing,
 	Variable        => X.cache.Variable,
@@ -719,22 +753,33 @@ makeSmooth = method(
     Options => {Strategy => 0}
     )
 makeSmooth NormalToricVariety := opts -> X -> (
+    -- documented contract: an already smooth X is returned as is; cf. the
+    -- same short circuit in makeSimplicial.
+    if isSmooth X then return X;
+    if opts.Strategy =!= "Greedy" then (
+        M := map(ZZ, rawSmoothFan(raw matrix rays X,
+            packEngineCones max X, opts.Strategy, 0, 0, 0, debugLevel > 2));
+        (raylist, conelist) := unpackEngineFan M;
+        Z := normalToricVariety(raylist, conelist,
+            CoefficientRing => X.cache.CoefficientRing,
+            Variable        => X.cache.Variable);
+        Z.cache.toricBlowup = X;
+        return Z
+        );
     Y := X;
     while true do (
-      	coneList := max Y;
       	rayMatrix := transpose matrix rays Y;
-      	k := position (coneList, 
-	    tau -> #tau =!= rank rayMatrix_tau or 1 != minors (#tau, rayMatrix_tau));
-      	if k === null then break;
-      	sigma := coneList#k;
-      	tau := first select (select (subsets (sigma), t -> #t > 1), 
-  	    f -> #f =!= rank rayMatrix_f or 1 != minors (#f,rayMatrix_f));
-      	H := hilbertBasis (posHull rayMatrix_tau);
+        singCones := select(1, max Y,
+	    tau -> #tau =!= rank rayMatrix_tau or 1 != minors(#tau, rayMatrix_tau));
+      	sigma := if singCones === {} then break else singCones#0;
+        sigma1 := (rays Y)_sigma;
+      	tau := first select(1, subsets sigma,
+  	    f -> #f > 1 and #f =!= rank rayMatrix_f or 1 != minors(#f, rayMatrix_f));
+        H := hilbertBasis (posHull rayMatrix_tau);
       	H = H / (v -> flatten entries v);
-      	--time H := entries transpose hilbertBasis(Vt,"notused");
-      	w := select(H, h -> not member (h, (rays Y)_sigma));
-      	if w === {} then Y = makeSimplicial (Y, Strategy => opts.Strategy)
-      	else Y = toricBlowup (tau,Y, first w)
-	);
+      	w := select(H, h -> not member(h, sigma1));
+        if w === {} then Y = makeSimplicial (Y, opts)
+        else Y = toricBlowup (tau,Y, first w)
+        );
     Y 
     );

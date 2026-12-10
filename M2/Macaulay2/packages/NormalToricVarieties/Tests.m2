@@ -208,7 +208,11 @@ Y = makeSmooth X;
 assert isWellDefined Y
 assert isSmooth Y
 assert (set rays Y === set {{-2,-3},{1,0},{0,1},{-1,-2},{-1,-1},{0,-1}})
-assert (sort max Y === sort {{0,3},{0,4},{1,2},{1,5},{2,4},{3,5}})
+-- makeSmooth may add its new rays in any order, so the ray indices appearing
+-- in max Y are strategy dependent; compare the maximal cones as sets of rays.
+assert (sort apply(max Y, sigma -> sort (rays Y)_sigma) === sort apply(
+	{{0,3},{0,4},{1,2},{1,5},{2,4},{3,5}},
+	sigma -> sort {{-2,-3},{1,0},{0,1},{-1,-2},{-1,-1},{0,-1}}_sigma))
 ///
 
 -- test 5
@@ -678,4 +682,53 @@ P = toricProjectiveSpace 3;
 f = diagonalToricMap (P,2)
 assert isWellDefined f
 assert (codim ideal f == n)
+///
+
+-- test 18
+TEST ///
+  N = ZZ^3
+  P = convexHull matrix {0_N, N_0, N_1, N_0 + N_1 + 2*N_2}
+  D = toricDivisor P
+  X = variety D
+  assert(11 == # monomials(2*D))
+  assert(11 == rank HH^0(X, OO(2*D)))
+  assert(11 == numcols latticePoints(2*D))
+  assert(4  == numcols vertices(2*D))
+  Y = toricProjectiveSpace 3
+  f = map(Y, X, matrix {{1, -1, 0}, {0, -1, 0}, {1, 0, 2}})
+  assert(classGroup f == map(classGroup X, classGroup Y, {{0}, {0}, {2}}))
+  -- TODO: ideally this shouldn't be -1
+  -- c.f. https://github.com/Macaulay2/M2/issues/2261
+  assert(picardGroup f == map(picardGroup X, picardGroup Y, {{-1}}))
+  -- c.f. https://github.com/Macaulay2/M2/issues/3575
+  D' = 2*X_0-2*X_1+2*X_2;
+  assert(11 == # monomials(2*D'))
+  assert(11 == rank HH^0(X, OO(2*D')))
+  assert(0  == numcols latticePoints(2*D'))
+  assert(0  == numcols vertices(2*D'))
+  assert isEffective D
+  assert not isEffective D'
+  assert isAmple D
+  assert isAmple D'
+  assert not isVeryAmple D
+  assert not isVeryAmple D'
+  assert isVeryAmple(2*D)
+  assert isVeryAmple(2*D')
+  assert(11 == # monomials(2*D'))
+  assert(11 == rank HH^0(X, OO(2*D')))
+  assert(0  == numcols latticePoints(2*D'))
+  assert(0  == numcols vertices(2*D'))
+///
+
+-- test 19
+TEST ///
+  assert(1 == nefGenerators weightedProjectiveSpace {1,1,2})
+  assert(1 == nefGenerators weightedProjectiveSpace {1,2,1})
+  assert(1 == nefGenerators weightedProjectiveSpace {2,1,1})
+
+  X = normalToricVariety(
+      {{0, 1, 0}, {1, 0, 0}, {-1, -2, 0}, {0, -1, -1}, {0, 0, 1}},
+      {{0, 1, 3}, {0, 1, 4}, {0, 2, 3}, {0, 2, 4}, {1, 2, 3}, {1, 2, 4}})
+  effGenerators X
+  nefGenerators X -- FIXME: this is not even a chamber
 ///

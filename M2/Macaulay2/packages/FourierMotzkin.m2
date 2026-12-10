@@ -29,6 +29,7 @@ newPackage(
 
 export "fourierMotzkin"
 
+importFrom_Core { "raw", "rawFourierMotzkin" }
 
 -- Transposition along the antidiagonal; used to compute row-reduced 
 -- echelon form of a matrix
@@ -161,17 +162,28 @@ fourierMotzkin (Matrix, Matrix) := Sequence => (Z, H) -> (
      if (rank target Z =!= rank target H) then
      error ("expected matrices to have the same number of rows");
      -- making 'QQ' versions of the input
-     local Y;
-     local B;
      outputZZ := false; 
-     if (R === ZZ) then (
-	  outputZZ = true;
-	  Y = substitute(Z, QQ);
-	  B = substitute(H, QQ))
-     else if (R === QQ) then (
-	  Y = Z;
-	  B = H)
+     (Y, B) := if R === ZZ then (
+	 outputZZ = true;
+	 (Z ** QQ, H ** QQ))
+     else if R === QQ then (Z, H)
      else error ("expected a matrix over 'ZZ' or 'QQ'");
+     -- rawFourierMotzkin computes over ZZ, so denominators have to be cleared
+     -- first; scaling a generator by a positive rational leaves the cone, and
+     -- hence the polar cone, unchanged.
+     clearDenominators := M -> (
+	 if ring M === ZZ then M else if numcols M == 0
+	 then map(ZZ^(numrows M), ZZ^0, 0)
+	 else lift(M * diagonalMatrix(ring M, apply(entries transpose M,
+		     col -> lcm apply(col, denominator))), ZZ));
+     (A, E) := if Z == 0 and H == 0 then (map(target Z, (ring target Z)^0, 0), id_(target Z)) else (
+	-- TODO: add as a strategy?
+	if debugLevel > 1 then printerr "Calling rawFourierMotzkin";
+	ret := dual map(ZZ, rawFourierMotzkin(
+		raw dual clearDenominators Z, raw dual clearDenominators H));
+	m := ret_(0, numcols ret-1); -- FIXME: this is a hack to return two matrices at once
+	(ret_{0..m-1}, ret_{m..numcols ret-2}));
+     -*
      -- expressing 'cone(Y) + affine(B)' in the form {x : Ax <= 0}
      d := rank target Y;
      if (rank source B > 0) then Y = Y | B | -B;
@@ -226,13 +238,13 @@ fourierMotzkin (Matrix, Matrix) := Sequence => (Z, H) -> (
      else A = transpose matrix A;
      if (E === {}) then E = map(ZZ^d, ZZ^0, 0)
      else E = transpose matrix E;
+     *-
      if (outputZZ === false) then (
 	  A = substitute(A, QQ); 
 	  E = substitute(E, QQ));
      (sort A, sort E))
 
 
--- TODO: use rawFourierMotzkin?
 --   INPUT : 'Z' a matrix; the columns are the rays generating the cone
 fourierMotzkin Matrix := Sequence => Z -> (
      -- creating zero equalities
@@ -452,8 +464,8 @@ document {
 	  "vectorConfig = {{1,0},{-2,1},{1,0},{0,1}}",
 	  "hft = findHeft vectorConfig",
 	  "S = QQ[x_1,x_2,y_1,y_2, Heft => hft, Degrees => vectorConfig];",
-	  "irrelevantIdeal = intersect(ideal(x_1,x_2), ideal(y_1,y_2))",
-	  "res (S^1/irrelevantIdeal)",
+	  "irrIdeal = intersect(ideal(x_1,x_2), ideal(y_1,y_2))",
+	  "res (S^1/irrIdeal)",
 	  },
      
      "The Betti numbers correspond to the f-vector of the polytope
@@ -468,9 +480,9 @@ document {
 	  {1,0,-1,1},{-1,0,0,1}}",
           "hft = findHeft vectorConfig",
 	  "R = QQ[x_1..x_6, Heft => hft, Degrees => vectorConfig];",
-	  "irrelevantIdeal = ideal(x_3*x_4*x_5*x_6,x_1*x_4*x_5*x_6,x_1*x_2*x_5*x_6,
+	  "irrIdeal = ideal(x_3*x_4*x_5*x_6,x_1*x_4*x_5*x_6,x_1*x_2*x_5*x_6,
      x_1*x_2*x_3*x_6,x_2*x_3*x_4*x_5,x_1*x_2*x_3*x_4)",
-          "res (R^1/irrelevantIdeal)"
+          "res (R^1/irrIdeal)"
 	  },
      
      "Again, the Betti numbers correspond to the f-vector of the

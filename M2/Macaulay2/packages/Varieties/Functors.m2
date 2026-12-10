@@ -20,7 +20,7 @@ directImage = {Prune => true} >> opts -> (F, Y) -> (
     M := module F;
     imap := map(ring M, ring Y);
     if not isWellDefined imap then error "ring map not well defined";
-    if opts.Prune then sheaf pushFwd(imap, M) else sheaf pushFwd(imap, M, NoPrune => true))
+    sheaf pushFwd(imap, M, MinimalGenerators => opts.Prune))
 
 -- For F a coherent sheaf on a scheme Y, with X a closed subscheme of Y (writing i: X -> Y for the inclusion),
 -- pullback(F, X) returns the pullback sheaf i^*(F) on X. This function assumes (and partly checks)

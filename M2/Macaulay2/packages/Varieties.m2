@@ -8,14 +8,21 @@
 --  - 2023: SheafMap is implemented at AIM.
 --  - 2024: Varieties is added as a package (see 0f1c1485)
 --          Complexes of sheaves are implemented at workshop in Utah
+--  - 2026: Most commands work for subspaces of weighted projective spaces.
 ---------------------------------------------------------------------------
 newPackage(
     "Varieties",
-    Date     => "28 Feb 2025",
-    Version  => "0.3",
+    Date     => "05 March 2026",
+    Version  => "0.6",
     Keywords => { "Algebraic Geometry", "Homological Algebra" },
     Headline => "routines for working with affine and projective varieties and coherent sheaves on them",
     Authors  => {
+        {   Name => "Michael K. Brown",
+            Email => "mkb0096@auburn.edu",
+            HomePage => "https://webhome.auburn.edu/~mkb0096/" },
+        {   Name => "Daniel Erman",
+            Email => "erman@math.hawaii.edu",
+            HomePage => "https://math.hawaii.edu/~erman/" },
 	{   Name => "Devlin Mallory",
 	    Email => "dmallory@bcamath.org",
 	    HomePage => "https://devlin-mallory.github.io/" },
@@ -28,18 +35,18 @@ newPackage(
 	{   Name => "Gregory G. Smith",
 	    Email => "ggsmith@mast.queensu.ca",
 	    HomePage => "https://ggsmith.ca"},
+        {   Name => "Burt Totaro",
+            Email => "totaro@math.ucla.edu",
+            HomePage => "https://www.math.ucla.edu/~totaro/"},
 	{   Name => "Keller VandeBogert",
 	    Email => "keller.v@uky.edu",
 	    HomePage => "https://sites.google.com/view/kellervandebogert/home"},
-	{   Name => "John Cobb",
-	    Email => "jdcobb3@gmail.com",
-	    HomePage => "https://johndcobb.github.io"}
 	},
     PackageExports => {
-	HomologicalAlgebraPackage,
 	"Saturation",
 	"Truncations",
 	"Isomorphism",
+	HomologicalAlgebraPackage
 	},
     AuxiliaryFiles => true
     )
@@ -55,22 +62,32 @@ export {
     "SheafOfRings",
     "SumOfTwists",
     "LowerBound",
-    -- Methods
-    "variety",
+    -- Constructors
     "Proj",
     "Spec",
+    "ProjectiveSpace",
+    "ProjectiveStack",
+    -- Methods
+    "variety",
     "sheaf",
     "sheafExt",
     "sheafHom",
     "tangentSheaf",
-    "cotangentSheaf",
-    "canonicalBundle",
+    "cotangentSheaf",  "Ω" => "cotangentSheaf",
+    "canonicalBundle", "canonicalSheaf", "ω" => "canonicalSheaf",
+    "dualizingSheaf",
     "idealSheaf",
+    "irrelevantIdeal",
     "isProjective",
     "isLocallyFree",
+    "degreeOnCurve",
+    "naiveCotangentComplex",
+    "reflexiveDifferentials",
     -- Functors
     "hh", -- TODO: should this be defined in Core?
+    -- "ext", -- temporarily commented
     "OO",
+    "directImage",
     -- Symbols
     "GlobalSectionLimit",
     "SaturationMap",
@@ -78,35 +95,29 @@ export {
     -- "TruncateDegree",
     }
 
+protect Dualizing
+protect BaseTwist
+
 importFrom_Core {
+    "assert'", "nonnull", "listZZ",
     "getAttribute", "hasAttribute", "ReverseDictionary",
-    "applyMethod", "applyMethod''", "functorArgs",
+    "applyMethod", "applyMethod''", "applyMethodWithOpts''", "functorArgs",
     "toString'", "expressionValue", "unhold", -- TODO: prune these
     "concatBlocks", "concatCols", "concatRows",
-    "addHook", "tryHooks", "cacheHooks",
+    "addHook", "tryHooks",
     "liftModule", "liftMorphism",
     "isMorphism", "isAbelianCategory",
-    "BinaryPowerMethod",
+    "BinaryPowerMethod", "truncateSeries",
     }
+
+-- pushFwd is used in directImage in Functors.m2
+needsPackage "PushForward"
 
 -----------------------------------------------------------------------------
 -- Local utilities
 -----------------------------------------------------------------------------
 
-checkRing := A -> (
-    -- TODO: make this unnecessary
-    if not degreeLength A === 1 then error "expected degreeLength of ring to be 1";
-    if not same degrees A then error "expected variables all of the same degree";
-    )
-
--- given a list {a,a,b,b,b,c,...} returns a list {{2,a}, {3,b}, {1,c}, ...}
-runLengthEncoding := x -> if #x === 0 then x else (
-     p := join({0}, select(1 .. #x - 1, i -> x#i =!= x#(i-1)), {#x});
-     apply(#p-1, i -> (p#(i+1)-p#i, x#(p#i))))
-
--- prints the message only if bool is false and debugLevel > 0
--- TODO: eventually turn into a method and move to Core
-assert' = (bool, msg) -> bool or ( if debugLevel > 0 then printerr msg; false )
+-- FIXME
 
 -----------------------------------------------------------------------------
 -- Variety, etc. type declarations and basic constructors
@@ -124,8 +135,9 @@ ProjectiveVariety = new Type of Variety
 ProjectiveVariety.synonym = "projective variety"
 
 -- constructors
+-- TODO: find a way so toric algorithms from NormalToricVarieties can work seamlessly with these
 Spec = method(TypicalValue => AffineVariety)
-Spec Ring := (stashValue symbol Spec) (R ->
+Spec Ring := R -> R.Spec ??= (
     R.variety = new AffineVariety from {
 	symbol ring => R,
 	symbol cache => new CacheTable
@@ -133,22 +145,58 @@ Spec Ring := (stashValue symbol Spec) (R ->
     )
 
 Proj = method(TypicalValue => ProjectiveVariety)
-Proj Ring := (stashValue symbol Proj) (R ->
+Proj Ring := R -> R.Proj ??= (
     R.variety = new ProjectiveVariety from {
 	symbol ring => if isHomogeneous R then R else error "Proj: expected a homogeneous ring",
 	symbol cache => new CacheTable
 	}
     )
 
--- TODO: PP(1,2,3) for weighted Proj and PP(V) for vector space V and PP(E) for bundle E?
---PP = new ScriptedFunctor from {
---     superscript => (
---	  i -> R -> (
---	       x := symbol x;
---	       Proj (R[ x_0 .. x_i ])
---	       )
---	  )
---     }
+-- Note: users may define synonym PP
+ProjectiveSpace = new ScriptedFunctor from {
+    subscript => K -> new ScriptedFunctor from {
+	-- PP_kk^2
+	superscript => X -> applyMethod''(ProjectiveSpace, functorArgs(K, 1:X)),
+	-- PP_kk(1,2,3)
+	argument    => X -> applyMethod''(ProjectiveSpace, functorArgs(K, 1:X)),
+	},
+    -- PP^2     --> Proj ZZ[a,b]
+    -- PP^{1,2} --> PP^1 ** PP^1
+    superscript => X -> applyMethod''(ProjectiveSpace, 1:X),
+    -- PP(1,2,3) --> weighted projective stack shortcut
+    -- PP E      --> projective bundle Proj E
+    argument    => X -> applyMethod''(ProjectiveSpace, 1:X)
+    }
+typicalValues#ProjectiveSpace = ProjectiveVariety
+
+-- ProjectiveSpace_kk(n) defines projective space PP^n over a given base ring k (typically a field).
+-- TODO: add options for variable names, other monoid options?
+-- TODO: see base change issue https://github.com/Macaulay2/M2/issues/2351
+ProjectiveSpace ZZ        := ProjectiveVariety =>      n  -> Proj(QQ[vars(0..n#0)])
+ProjectiveSpace(Ring, ZZ) := ProjectiveVariety => (kk, n) -> Proj(kk[vars(0..n)])
+-- TODO:
+--ProjectiveSpace List        := ProjectiveVariety =>      nn  -> cartesianProduct apply(nn, n -> ProjectiveSpace^n)
+--ProjectiveSpace(Ring, List) := ProjectiveVariety => (kk, nn) -> cartesianProduct apply(nn, n -> ProjectiveSpace_kk^n)
+-- these two are defined only for convenience of allowing a PP synonym
+ProjectiveSpace       Sequence  :=
+ProjectiveSpace(Ring, Sequence) := ProjectiveVariety => args -> applyMethod''(ProjectiveStack, args)
+-- Finally, ProjectiveSpace(CoherentSheaf) is defined in Functors.m2
+
+ProjectiveStack = new ScriptedFunctor from {
+    subscript => K -> new ScriptedFunctor from {
+	-- PP_kk(1,2,3)
+	argument => X -> applyMethod''(ProjectiveStack, functorArgs(K, 1:X)),
+	},
+    -- PP(1,2,3) --> weighted projective stack shortcut
+    argument => X -> applyMethod''(ProjectiveStack, 1:X)
+    }
+typicalValues#ProjectiveStack = ProjectiveVariety
+
+-- ProjectiveStack_kk(a,b,c) defines the weighted projective space PP(a,b,c) over a given base ring k (typically a field).
+-- TODO: add options for variable names, other monoid options?
+ProjectiveStack       Sequence  := ProjectiveVariety =>      w  -> Proj(QQ[vars(0..#w#0-1), Degrees => listZZ w#0])
+-- TODO: see base change issue https://github.com/Macaulay2/M2/issues/2351
+ProjectiveStack(Ring, Sequence) := ProjectiveVariety => (kk, w) -> Proj(kk[vars(0..#w-1), Degrees => listZZ w])
 
 -- this is a kludge to make Spec ZZ/101[x,y]/(y^2-x^3) and Proj ZZ/101[x,y]/(x^2-y^2) work as expected
 -- TODO: also make Spec kk{x,y} or Spec kk<|x,y|> work when they are supported
@@ -158,8 +206,13 @@ ProjectiveVariety/Thing := ProjectiveVariety => (X, I) -> Proj((ring X)/I) -- TO
     AffineVariety Array :=     AffineVariety => (X, M) -> Spec((ring X) M)
 ProjectiveVariety Array := ProjectiveVariety => (X, M) -> Proj((ring X) M)
 
--- true for standard graded polynomial rings
+-- true for standard graded rings
 isStandardGraded = R -> unique degrees R === {{1}}
+-- true for a singly graded rings with positive grading
+isWeightedZZGraded = R -> degreeLength R === 1 and min flatten degrees R > 0
+
+assertStandardGraded   = R -> if isStandardGraded   R then R else error "expected a subvariety of the projective space"
+assertWeightedZZGraded = R -> if isWeightedZZGraded R then R else error "expected a substack of a weighted projective space"
 
 -- Note: this can be specialized for other types of varieties.
 isWellDefined Variety := X -> (
@@ -174,8 +227,9 @@ isWellDefined Variety := X -> (
 	"the hash table does not have the expected values")
     -- mathematical checks
     -- TODO: support non-graded rings (e.g. ZZ, QQ, etc.) and nonstandard gradings
-    and assert'(not isProjective X or isStandardGraded R,
-	"coordinate ring of a projective variety should be homogeneous and generated in degree 1")
+    and assert'(not isProjective X or isWeightedZZGraded R,
+	-- TODO: should we also check that every subset of n-1 degrees are coprime?
+	"the coordinate ring of a projective variety should be positively graded")
     )
 
 -- basic methods
@@ -184,23 +238,58 @@ ideal Variety := X -> ideal ring X -- TODO: should this give the irrelevant idea
 codim Variety := options(codim, QuotientRing) >> o -> X -> codim(ring X, o)
 
 dim     AffineVariety := X -> dim ring X
-dim ProjectiveVariety := X -> dim ring X - 1 -- TODO: - Picard rank instead?
+dim ProjectiveVariety := X -> (
+    -- For a singly graded algebra R, the dimension of Proj(R) is dim(R) - 1, except that
+    -- it is always at least -1. For an ZZ^r-graded ring R, this definition views Proj(R)
+    -- as the quotient of an (unspecified) open subset of Spec(R) by a generically stable action
+    -- of a torus of dimension r. That is not the standard definition of Proj; but it may
+    -- be useful if developed further. For now, many commands for projective varieties
+    -- are restricted to the singly graded case.
+    -- TODO: is this always correct for a Mori dream space?
+    max(-1, dim ring X - rank degreeGroup ring X))
 
 char     AffineVariety := X -> char ring X
 char ProjectiveVariety := X -> char quotient saturate ideal X -- TODO: saturate with respect to B?
 
--- TODO: should these be defined, but return 0 for an AffineVariety?
-degree ProjectiveVariety := X -> degree ring X
-genus  ProjectiveVariety := X -> genus  ring X
+-- The degree of a closed subspace of a weighted projective space.
+-- (This is compatible with the function hilbertPolynomial X.)
+-- This function returns an integer if all weights are equal to 1, but otherwise a rational number.
+-- For example, the degree of the weighted projective space P^n(a_0,...,a_n) is 1/(a_0...a_n).
+degree ProjectiveVariety := X -> degree OO_X^1
+genus  ProjectiveVariety := X -> genus  OO_X^1
 genera ProjectiveVariety := X -> genera ring X
--- euler ProjectiveVariety is defined further down
--- TODO: define degrees, eulers
-hilbertPolynomial ProjectiveVariety := opts -> X -> hilbertPolynomial(ring X, opts)
+
+-- TODO: should this be for any Variety (e.g. including toric varieties)
+hilbertPolynomial ProjectiveVariety := opts -> X -> hilbertPolynomial(OO_X^1, opts)
+
+-- The topological Euler characteristic, if the given variety X is smooth. Otherwise, this is harder to interpret.
+-- But, for example, this function also gives the topological Euler characteristic if X has quotient singularities
+-- and the characteristic is zero.
+euler ProjectiveVariety := ZZ => X -> (
+    d := dim X;
+    m := d // 2;
+    -- alternative but slower definition in terms computing using Hodge numbers:
+    -- sum(0 .. d, j -> hh^(j,j) X + 2 * sum(0 .. j-1, i -> (-1)^(i+j) * hh^(i,j) X)))
+    L := for i from 0 when 2 * i < d list (
+        (-1)^i * euler reflexiveDifferentials(i, X));
+    -- all terms are paired, except for the middle term when d is even
+    2 * sum L + if odd d then 0 else (
+        (-1)^m * euler reflexiveDifferentials(m, X)))
+eulers ProjectiveVariety := X -> eulers ring X
+
+irrelevantIdeal = method()
+irrelevantIdeal     AffineVariety := Ideal => X -> ideal 0_(ring X)
+irrelevantIdeal ProjectiveVariety := Ideal => X -> ideal vars ring X
 
 ambient     AffineVariety :=     AffineVariety => X -> Spec ambient ring X
 ambient ProjectiveVariety := ProjectiveVariety => X -> Proj ambient ring X
+-- Note that if ring X was defined as a quotient of another quotient ring Q,
+-- then "ambient ring X" gives Q, not a polynomial ring as one might want.
+-- The polynomial ring can be obtained by: S = ring presentation ring X
 
 -- arithmetic ops
+-- TODO: move cartesianProduct here
+-- TODO: document
 AffineVariety     **     AffineVariety :=     AffineVariety => (X, Y) -> Spec(ring X ** ring Y)
 AffineVariety     ** Ring              :=     AffineVariety => (X, R) -> X ** Spec R
 -- TODO: uncomment when Proj works with multigraded rings
@@ -212,18 +301,21 @@ isProjective = method(TypicalValue => Boolean)
 isProjective Variety           := X -> false
 isProjective ProjectiveVariety := X -> true
 
-isSmooth Variety := {} >> o -> X -> 1 == ideal singularLocus X
-
 -- This method returns either a Variety, an AbstractVariety (from Schubert2),
 -- a NormalToricVariety, or any other variety stashed in R.variety.
 variety = method(TypicalValue => Variety)
-variety Ring  := S -> if S.?variety then S.variety else Proj S
-variety Ideal := I -> Proj quotient I -- TODO: should this be Spec or Proj?
+variety Ring  := S -> if S.?variety then S.variety else if isHomogeneous S then Proj S else Spec S
+variety Ideal := I -> if isHomogeneous I then Proj quotient I else Spec quotient I
+
+-- TODO
+-- subvariety(Variety, Ideal) := (X, I) -> ...
+-- variety Ideal := I -> subvariety(variety ring I, I)
 
 assertSameVariety = Fs -> if not same apply(Fs, variety) then error "expected objects on the same variety"
 
 -- printing
-expression       Variety := X -> if hasAttribute(X, ReverseDictionary) then expression getAttribute(X, ReverseDictionary) else (describe X)#0
+expression       Variety := X -> if hasAttribute(X, ReverseDictionary)
+    then expression getAttribute(X, ReverseDictionary) else unhold describe X
 -- TODO: are these all necessary?
 net              Variety :=      net @@ expression
 texMath          Variety :=  texMath @@ expression
@@ -233,6 +325,7 @@ toExternalString Variety := toString @@ describe
 -- used to be in m2/mathml.m2
 mathML Variety := lookup(mathML, Thing)
 
+-- TODO: if the ring is not standard graded, it should be displayed (e.g. show the degrees)
 describe     AffineVariety := X -> Describe (expression Spec) (expression X.ring)
 describe ProjectiveVariety := X -> Describe (expression Proj) (expression X.ring)
 
@@ -241,567 +334,90 @@ describe ProjectiveVariety := X -> Describe (expression Proj) (expression X.ring
 -----------------------------------------------------------------------------
 
 -- overriding the dummy methods defined in Truncations package
-nefCone       Ring := R -> if R.?variety then nefCone       R.variety
-nefGenerators Ring := R -> if R.?variety then nefGenerators R.variety
+nefCone       Ring := R -> R.nefCone       ??= if R.?variety then nefCone       R.variety
+nefGenerators Ring := R -> R.nefGenerators ??= if R.?variety then nefGenerators R.variety
 
 -- first attempt is to use the variety, then use the degrees of the ring
-addHook((effGenerators, Ring), Strategy => Default, R -> if R.?variety then effGenerators R.variety)
-addHook((effCone,       Ring), Strategy => Default, R -> if R.?variety then effCone       R.variety)
+addHook((effGenerators, Ring), Strategy => Default, R -> R.effGenerators ??= if R.?variety then effGenerators R.variety)
+addHook((effCone,       Ring), Strategy => Default, R -> R.effCone       ??= if R.?variety then effCone       R.variety)
 
 -- used for algorithms that need a non-trivial Picard group
-checkProjective := X -> if not isProjective X then error "expected a coherent sheaf over a projective variety"
-
------------------------------------------------------------------------------
--- SheafOfRings and CoherentSheaf type declarations and basic constructors
------------------------------------------------------------------------------
-
--- TODO: is this a good idea for fixing type errors?
-SheafOfRings = new Type of Ring
-SheafOfRings.synonym = "sheaf of rings"
-
-CoherentSheaf = new Type of HashTable
-CoherentSheaf.synonym = "coherent sheaf"
-CoherentSheaf.GlobalAssignHook = globalAssignFunction
-CoherentSheaf.GlobalReleaseHook = globalReleaseFunction
-
--- see Varieties/SheafMaps.m2
-CoherentSheaf#id = F -> map(F, F, id_(module F))
-CoherentSheaf#0  = X -> (sheaf X)^0
-
--- constructors
-sheaf = method()
--- TODO: sheaf Ring and sheaf Module should return a sheaf over variety of the ring rather than Proj,
--- and if a variety doesn't already exist then either Proj or Spec should be defined and cached.
-sheaf Ring := Ring^~ := SheafOfRings =>     R  -> sheaf(variety R, R)
-sheaf Variety        := SheafOfRings =>  X     -> sheaf(X, ring X)
-sheaf(Variety, Ring) := SheafOfRings => (X, R) -> (
-    if ring X =!= R then error "sheaf: expected ring of the variety";
-    -- TODO: simplify when https://github.com/Macaulay2/M2/issues/3351 is fixed
-    X.sheaf = X.sheaf ?? new SheafOfRings from { symbol variety => X, symbol ring => R } )
-
--- TODO: should the module of a sheaf be fixed, or should it be allowed to change?
--- TODO: https://github.com/Macaulay2/M2/issues/1358
-sheaf Module := Module^~ := CoherentSheaf =>     M  -> sheaf(variety ring M, M)
-sheaf(Variety, Module)   := CoherentSheaf => (X, M) -> (
-    if M.cache#?(sheaf, X) then return M.cache#(sheaf, X);
-    M.cache#(sheaf, X) = (
-	if ring M =!= ring X then error "sheaf: expected module and variety to have the same ring";
-	if instance(X, ProjectiveVariety) and not isHomogeneous M then error "sheaf: expected a homogeneous module";
-	new CoherentSheaf from {
-	    symbol variety => X,
-	    symbol module => M,
-	    symbol cache => new CacheTable
-	    }
-	))
-
--- TODO: consider adding IdealSheaf or SheafOfIdeals type
-sheaf Ideal := Ideal^~ := CoherentSheaf =>     I  -> sheaf(variety ring I, module I)
-sheaf(Variety, Ideal)  := CoherentSheaf => (X, I) -> sheaf(X,              module I)
-
-OO = new ScriptedFunctor from {
-     subscript => X -> applyMethod((symbol _,     OO, class X), (OO, X)),
-     argument  => X -> applyMethod((symbol SPACE, OO, class X), (OO, X)),
-     }
-OO.texMath = ///{\mathcal O}///
-installMethod(symbol_, OO, Variety, SheafOfRings => (OO, X) -> sheaf(X, ring X))
-
-isWellDefined SheafOfRings := O -> O.variety.ring === O.ring and isWellDefined O.variety
-isCommutative SheafOfRings := O -> isCommutative O.ring
-
-isWellDefined CoherentSheaf := F -> (
-    M := module F;
-    X := variety F;
-    true -- TODO: isWellDefined M
-    and isWellDefined X
-    -- data type checks
-    and assert'(set keys F === set { symbol variety, symbol module, symbol cache },
-	"the hash table does not have the expected keys")
-    and assert'(
-	instance(F.variety, Variety) and
-	instance(F.module, Module)   and
-	instance(F.cache, CacheTable),
-	"the hash table does not have the expected values")
-    -- mathematical checks
-    and assert'(ring M === ring X,
-	"underlying module and variety do not have the same ring")
-    and assert'(not isProjective X or isHomogeneous M,
-	"underlying module of coherent sheaf on a projective variety should be homogeneous")
-    )
-
--- basic methods
-variety SheafOfRings  :=
-variety CoherentSheaf := F -> F.variety
-
-ring SheafOfRings  :=
-ring CoherentSheaf := SheafOfRings => F -> sheaf variety F
-
-module SheafOfRings  := Module => F -> module F.ring
-module CoherentSheaf := Module => F -> F.module
-
-codim   CoherentSheaf := options(codim, Module) >> o -> F -> codim(F.module, o)
-rank    CoherentSheaf := F -> rank    F.module
-numgens CoherentSheaf := F -> numgens F.module
-betti   CoherentSheaf := o -> F -> betti(F.module, o)
-
-super   CoherentSheaf := CoherentSheaf => F -> sheaf(F.variety, super   F.module)
-ambient CoherentSheaf := CoherentSheaf => F -> sheaf(F.variety, ambient F.module)
-cover   CoherentSheaf := CoherentSheaf => F -> sheaf(F.variety, cover   F.module)
-
--- TODO: do all need to be hookified? Perhaps prefixing
--- the variety to the key, like 'euler(X, F)', would be better.
-degree  CoherentSheaf := F -> degree  module F
-degrees CoherentSheaf := F -> degrees module F
-euler   CoherentSheaf := F -> tryHooks((euler, CoherentSheaf), F, euler @@ module)
-eulers  CoherentSheaf := F -> eulers  module F
-genus   CoherentSheaf := F -> genus   module F
-genera  CoherentSheaf := F -> genera  module F
--- TODO: this is incorrect in higher picard rank
-pdim    CoherentSheaf := F -> tryHooks((pdim,  CoherentSheaf), F, pdim  @@ module)
-
-hilbertPolynomial CoherentSheaf := opts -> F -> hilbertPolynomial(module F, opts)
-
--- twist and powers
--- TODO: sheaf should dehomogenize modules on Affine varieties
-SheafOfRings(ZZ)   := SheafOfRings  Sequence := CoherentSheaf => (O, a) -> O^1(a)
-CoherentSheaf(ZZ)  := CoherentSheaf Sequence := CoherentSheaf => (F, a) -> F ** (ring F)^{splice{a}}
-SheafOfRings  ^ ZZ := SheafOfRings  ^ List   := CoherentSheaf => (O, n) -> sheaf(O.variety, (ring variety O)^n)
-CoherentSheaf ^ ZZ := CoherentSheaf ^ List   := CoherentSheaf => (F, n) -> sheaf(F.variety, F.module^n)
-dual CoherentSheaf := CoherentSheaf => options(dual, Module) >> o -> F -> sheaf(F.variety, dual(F.module, o))
-
--- There are several equivalent conditions for equality:
--- 1. Saturation of the underlying modules is the same (i.e. Gamma_* F == Gamma_* G)
--- 2. Truncation of the underlying modules is the same
--- Here we use the first, but start with comparing Hilbert polynomials, which may be faster,
--- TODO: benchmark different strategies
-CoherentSheaf == CoherentSheaf := Boolean => (F, G) -> hilbertPolynomial F === hilbertPolynomial G and module prune F == module prune G
-CoherentSheaf == ZZ            := Boolean => (F, z) -> if z == 0 then dim module F <= 0 else error "attempted to compare sheaf to nonzero integer"
-CoherentSheaf == Module        := Boolean => (F, M) -> F == sheaf M
-Module        == CoherentSheaf := Boolean => (M, F) -> sheaf M == F
-ZZ            == CoherentSheaf := Boolean => (z, F) -> F == z
--- isIsomorphic is defined in SheafMaps.m2 because we return the isomorphism as well
-
--- use for sorting a list
-CoherentSheaf ? CoherentSheaf := lookup(symbol ?, Module, Module)
-
--- arithmetic ops
-CoherentSheaf.directSum = args -> (
-    assertSameVariety args;
-    F := sheaf(variety args#0, directSum apply(args, module));
-    F.cache.components = toList args;
-    F)
-CoherentSheaf ++ CoherentSheaf := CoherentSheaf => (F, G) -> CoherentSheaf.directSum(F, G)
-CoherentSheaf ** CoherentSheaf := CoherentSheaf => (F, G) -> sheaf(F.variety, F.module ** G.module)
-CoherentSheaf^** ZZ            := CoherentSheaf => (F, n) -> sheaf(F.variety, F.module ^** n)
-tensor(CoherentSheaf, CoherentSheaf) := CoherentSheaf => {} >> opts -> (F, G) -> sheaf(F.variety, tensor(F.module, G.module, opts))
-CoherentSheaf  / CoherentSheaf := CoherentSheaf => (F, G) -> sheaf(F.variety, F.module  / G.module)
-CoherentSheaf  / Ideal         := CoherentSheaf => (F, I) -> sheaf(F.variety, F.module  / I)
-Ideal * CoherentSheaf          := CoherentSheaf => (I, F) -> sheaf(F.variety, I * F.module)
-directSum CoherentSheaf        := CoherentSheaf =>  F     -> CoherentSheaf.directSum(1 : F)
-
-components CoherentSheaf := List => (cacheValue symbol components) (F -> apply(components module F, N -> sheaf(F.variety, N)))
-
--*
-component(CoherentSheaf, Thing) := (F, k) -> (
-    if not F.cache.?indexComponents then error "expected Sheaf to be a direct sum with indexed components";
-    if not F.cache.indexComponents#?k then error("expected "|toString k|" to be the index of a component");
-    (components F)#(F.cache.indexComponents#k))
-*-
-
--- multilinear ops
--- TODO: document
-determinant        CoherentSheaf  := CoherentSheaf => o ->     F  -> exteriorPower(rank F, F, o)
-exteriorPower (ZZ, CoherentSheaf) := CoherentSheaf => o -> (i, F) -> sheaf(F.variety,  exteriorPower(i, F.module, o))
-symmetricPower(ZZ, CoherentSheaf) := CoherentSheaf =>      (i, F) -> sheaf(F.variety, symmetricPower(i, F.module))
-
-annihilator CoherentSheaf := Ideal => o -> F -> annihilator(module F, o)
-
--- printing
-expression SheafOfRings := O -> Subscript { OO, expression O.variety }
-net        SheafOfRings :=      net @@ expression
-texMath    SheafOfRings :=  texMath @@ expression
-toString   SheafOfRings := toString @@ expression
-
-describe   CoherentSheaf := F -> Describe (Subscript { expression sheaf, expression F.variety }) (expression F.module)
-expression CoherentSheaf := F -> (
-    (X, M) := (variety F, module F);
-    if M.?relations or M.?generators or numgens M === 0 then return SheafExpression expression M;
-    degs := runLengthEncoding(- degrees M); -- a list of O_X^r(d) for each summand
-    sums := apply(degs, (r, d) -> (
-	    s := new Superscript from {expression OO_X, expression r};
-	    -- TODO: get rid of the extra space in OO_X^1 (1,2) when #d > 1
-	    if all(d, zero) then s else new Adjacent from {
-		s, (if #d == 1 then new Parenthesize from d else expression toSequence d)}));
-    fold((a, b) -> a++b, sums))
-net      CoherentSheaf :=      net @@ expression
-texMath  CoherentSheaf :=  texMath @@ expression
-toString CoherentSheaf := toString @@ expression
-
--- used to be in m2/mathml.m2
-mathML SheafOfRings :=
-mathML CoherentSheaf := lookup(mathML, Thing)
-
-CoherentSheaf#AfterPrint = F -> ("coherent sheaf on ", variety F,
-    if isFreeModule(M := module F)    then (", free of rank ",   rank F)    else
-    if M.?generators and M.?relations then (", subquotient of ", ambient F) else
-    if M.?generators                  then (", subsheaf of ",    ambient F) else
-    if M.?relations                   then (", quotient of ",    ambient F)
-    )
-
--- used to be in m2/expressions.m2
-SheafExpression = new WrapperType of Expression;
-toString'(Function, SheafExpression) := (fmt,x) -> toString'(fmt,new FunctionApplication from { sheaf, x#0 })
-net SheafExpression := x -> net x#0
-texMath SheafExpression := x -> texMath x#0
-expressionValue SheafExpression := x -> sheaf expressionValue x#0
-
------------------------------------------------------------------------------
--- SumOfTwists type declarations and basic constructors
------------------------------------------------------------------------------
-
--- used as a bound for sums of twists
-LowerBound = new SelfInitializingType of BasicList
--- TODO: implement for multigraded twists
->  InfiniteNumber := >  ZZ            := LowerBound => b -> LowerBound{b+1}
->= InfiniteNumber := >= ZZ := >= List := LowerBound => b -> LowerBound{b}
-
-SumOfTwists = new Type of BasicList
-SumOfTwists.synonym = "sum of twists"
-
--- constructors
-SheafOfRings(*)  := SumOfTwists => O -> O^1(>=-infinity)
-CoherentSheaf(*) := SumOfTwists => F ->   F(>=-infinity)
-SheafOfRings  LowerBound := SumOfTwists => (O, b) -> O^1(b)
-CoherentSheaf LowerBound := SumOfTwists => (F, b) -> (checkProjective variety F; new SumOfTwists from {F, b})
-
--- basic methods
-ring    SumOfTwists := S ->    ring S#0
-variety SumOfTwists := S -> variety S#0
-
--- printing
-expression SumOfTwists := S -> (expression S#0) (if S#1#0 === -infinity then expression symbol(*) else (expression symbol>=) (expression S#1#0))
-net        SumOfTwists :=      net @@ expression
-texMath    SumOfTwists :=  texMath @@ expression
-toString   SumOfTwists := toString @@ expression
-
------------------------------------------------------------------------------
--- helpers for sheaf cohomology
------------------------------------------------------------------------------
-
--- TODO: should this also check that the variety is finite type over the field?
-checkVariety := (X, F) -> (
-    if not X === variety F     then error "expected coherent sheaf over the same variety";
-    if not isAffineRing ring X then error "expected a variety defined over a field";
-    )
-
--- these synonyms are added to avoid a merge conflict
-flattenModule   = liftModule
-flattenMorphism = liftMorphism
-
--- TODO: this is called twice
--- TODO: implement for multigraded ring
-degreeList := M -> (
-    -- gives the exponents of the numerator of reduced Hilbert series of M
-     if dim M > 0 then error "expected module of finite length";
-     H := poincare M;
-     T := (ring H)_0;
-     H = H // (1-T)^(numgens ring M);
-     exponents H / first)
-
--- quotienting by local H_m^0(M) to "saturate" M
--- TODO: use irrelevant ideal here
-killH0 := -*(cacheValue symbol TorsionFree)*- (M -> if (H0 := saturate(0*M)) == 0 then M else M / H0)
-
--- TODO: add tests:
--- - global sections of sheafHom are Hom
--- TODO: implement for multigraded ring using emsbound
--- TODO: this can change F.module to the result!
--- NOTE: this may have elements in degrees below bound as well, is that a bug?
-twistedGlobalSectionsModule = (F, bound) -> (
-    -- compute global sections module Gamma_(d >= bound)(X, F(d))
-    A := ring variety F;
-    -- FIXME: this line, as opposed to
-    --  cokernel presentation module F
-    -- breaks the test added in 975d780470.
-    -- However, we need to keep the information
-    -- cached in M, for instance if M is a Hom module.
-    M := module F;
-    if degreeLength A =!= 1 then error "expected degree length 1";
-    -- quotient by HH^0_m(M) to kill the torsion
-    -- TODO: pass the appropriate irrelevant ideal
-    N := killH0 M;
-    -- pushforward to the projective space
-    N' := flattenModule N;
-    S := ring N';
-    -- TODO: both n and w need to be adjusted for the multigraded case
-    n := dim S-1;
-    w := S^{-n-1}; -- canonical sheaf on P^n
-    -- Note: bound=infinity signals that HH^1_m(M) = 0, ie. M is saturated
-    -- in other words, don't search for global sections not already in M
-    -- TODO: what would pdim N' < n, hence E1 = 0, imply?
-    p := if bound === infinity or pdim N' < n then 0 else (
-        E1 := Ext^n(N', w); -- the top Ext
-        if dim E1 <= 0 -- 0-module or 0-dim module (i.e. finite length)
-        then 1 + max degreeList E1 - min degreeList E1
-        else 1 - first min degrees E1 - bound);
-    -- this can only happen if bound=-infinity, e.g. from calling H^0(F(*)) = H^0(F(>=(-infinity))
-    if p === infinity then error "the global sections module is not finitely generated";
-    -- caching these to be used later in prune SheafMap
-    F.cache.TorsionFree = N;
-    F.cache.GlobalSectionLimit = max(0, p);
-    -- this is the module Gamma_* F
-    G := minimalPresentation if p <= 0 then N else target(
-        -- TODO: substitute with appropriate irrelevant ideal here
-        Bp := (ideal vars A)^[p];
-	-- consider the sequence 0 -> B^[p] -> A -> A/B^[p] -> 0
-	inc := inducedMap(module A, module Bp);
-	iso := inducedMap(Hom(A, N), N);
-        -- we compute the map N -> Gamma_* F as a limit by
-	-- applying Hom(-,N) to the sequence above
-        -- c.f. the limit from minimalPresentation hook
-        -- and emsbound in NormalToricVarieties/Sheaves.m2
-        phi := Hom(inc, N, MinimalGenerators => true) * iso);
-    -- now we compute the center map in the sequence
-    -- 0 -> HH^0_B(M) -> M -> Gamma_* F -> HH^1_B(M) -> 0
-    iota := inverse G.cache.pruningMap; -- map from Gamma_* F to its minimal presentation
-    quot := inducedMap(N, M);           -- map from M to N = M/HH^0_B(M)
-    F.cache.SaturationMap = if p <= 0 then iota * quot else iota * phi * quot;
-    G)
-
------------------------------------------------------------------------------
--- cohomology
------------------------------------------------------------------------------
--- TODO: add hooks for X not finite type over k?
-
--- HH^p(X, OO_X)
-cohomology(ZZ,          SheafOfRings) := Module => opts -> (p,    O) -> cohomology(p, variety O, O^1, opts)
-cohomology(ZZ, Variety, SheafOfRings) := Module => opts -> (p, X, O) -> cohomology(p,         X, O^1, opts)
-
--- HH^p(X, F(>=b))
-cohomology(ZZ,                    SumOfTwists) := Module => opts -> (p,    S) -> cohomology(p, variety S, S, opts)
-cohomology(ZZ, ProjectiveVariety, SumOfTwists) := Module => opts -> (p, X, S) -> (
-    checkVariety(X, S);
-    (F, b) := (S#0, S#1#0);
-    F.cache.HH        ??= new MutableHashTable;
-    -- TODO: when p>0, HH^p(F(*)) gives a "not implemented yet" error
-    F.cache.HH#(p, b) ??= if p == 0
-    then twistedGlobalSectionsModule(F, b)
-    else HH^(p+1)(module F, Degree => b))
-
--- HH^p(X, F)
-cohomology(ZZ,                    CoherentSheaf) := Module => opts -> (p,    F) -> cohomology(p, variety F, F, opts)
-cohomology(ZZ,     AffineVariety, CoherentSheaf) := Module => opts -> (p, X, F) -> (
-    checkVariety(X, F);
-    if p == 0 then module F else (ring X)^0)
-cohomology(ZZ, ProjectiveVariety, CoherentSheaf) := Module => opts -> (p, X, F) -> (
-    checkVariety(X, F);
-    F.cache.HH   ??= new MutableHashTable;
-    if F.cache.HH#?p then return F.cache.HH#p;
-    -- TODO: only need basis(0, G) in the end, is this too much computation?
-    G := if p == 0 then twistedGlobalSectionsModule(F, 0) -- HH^0 F(>=0)
-    else (
-	-- pushforward F to PP^n
-	M := flattenModule module F;
-	S := ring M;
-	-- TODO: both n and w need to be adjusted for the multigraded case
-	n := dim S-1;
-	w := S^{-n-1};
-	-- using Serre duality for coherent sheaves on schemes with mild
-	-- singularities, Cohen–Macaulay schemes, not just smooth schemes.
-	-- TODO: check that X is proper (or at least finite type)
-	Ext^(n-p)(M, w));
-    k := coefficientRing ring X;
-    F.cache.HH#p = k^(rank source basis(0, G)))
-
------------------------------------------------------------------------------
--- Module of twisted global sections Γ_*(F)
------------------------------------------------------------------------------
-
--- This is an approximation of Gamma_* F, at least with an inclusion from Gamma_>=0 F
--- TODO: optimize caching: if HH^0(F>=b) is cached above, does this need to be cached?
--- TODO: should F>=0 be hardcoded?
-minimalPresentation SheafOfRings  := prune SheafOfRings  := SheafOfRings  => opts -> identity
-minimalPresentation CoherentSheaf := prune CoherentSheaf := CoherentSheaf => opts -> (
-    F -> F.cache#(symbol minimalPresentation => opts) ??= tryHooks(
-	(minimalPresentation, CoherentSheaf), (opts, F), (opts, F) -> (
-	    -- this is the default algorithm
-	    G := sheaf(F.variety, HH^0 F(>=0));
-	    G.cache.pruningMap = sheaf(F.variety, F.cache.SaturationMap);
-	    G)))
-
------------------------------------------------------------------------------
--- cotangentSheaf, tangentSheaf, and canonicalBundle
------------------------------------------------------------------------------
--- TODO: make this work for weighted projective spaces, see c564ec04
--- this would be useful for checking things about mirror symmetry
--- weightedVars = S -> (
---      map(S^1, S^-(degrees S), {apply(generators S, flatten degrees S, times)})
---      )
-
--- TODO: this is the slowest part of hh and euler, look into other strategies
--- TODO: simplify caching here and in minimalPresentation
-cotangentSheaf = method(TypicalValue => CoherentSheaf, Options => options exteriorPower ++ { MinimalGenerators => true })
-cotangentSheaf ProjectiveVariety := opts -> (cacheValue (symbol cotangentSheaf => opts)) (X -> (
-	R := ring X; checkRing R;
-	S := ring(F := presentation R);
-	(d, e) := (vars S ** R, jacobian F ** R); -- assert(d * e == 0);
-	om := sheaf(X, homology(d, e));
-	if opts.MinimalGenerators
-	then minimalPresentation om else om))
-cotangentSheaf(ZZ, ProjectiveVariety) := opts -> (i, X) -> exteriorPower(i, cotangentSheaf(X, opts), Strategy => opts.Strategy)
-
-tangentSheaf = method(TypicalValue => CoherentSheaf, Options => options cotangentSheaf)
-tangentSheaf ProjectiveVariety := opts -> X -> dual cotangentSheaf(X, opts)
-
-idealSheaf = method(TypicalValue => CoherentSheaf, Options => options cotangentSheaf)
-idealSheaf ProjectiveVariety := opts -> X -> sheaf ideal (ring X).relations
-
--- TODO: document
-canonicalBundle = method(TypicalValue => CoherentSheaf, Options => options cotangentSheaf)
-canonicalBundle ProjectiveVariety := opts -> X -> dual dual determinant(cotangentSheaf(X, opts), Strategy => opts.Strategy)
+checkProjective = X -> if not isProjective X then error "expected a coherent sheaf over a projective variety" else (
+    -- TODO: is this good enough, or do we actually need to check that it is a ProjectiveVariety?
+    -- My hope is that this will also work for toricProjectiveSpace, for instance.
+    -- TODO: eventually generalize algorithms to multigraded rings and change this error.
+    if degreeLength ring X > 1 then printerr "existing algorithms are intended for varieties embedded in the projective space or weighted projective stacks")
 
 -----------------------------------------------------------------------------
 -- singularLocus
 -----------------------------------------------------------------------------
 
-singularLocus     AffineVariety :=     AffineVariety => X -> Spec singularLocus ring X
-singularLocus ProjectiveVariety := ProjectiveVariety => X -> (
-     R := ring X;
-     f := presentation R;
-     A := ring f;
-     checkRing A;
-     Proj(A / saturate (minors(codim(R,Generic=>true), jacobian f) + ideal f)))
+jacobianIdeal = (opts, R) -> R.cache.jacobianIdeal ??= (
+    c := codim(R, Generic => true);
+    f := presentation R;
+    m := jacobian f;
+    -- In some situations, such as projective hypersurfaces in characteristic zero,
+    -- J already contains ideal f, but that is not true in general.
+    -- TODO: is it better to compute minors over R or S?
+    J := minors(c, m, opts);
+    J + ideal f)
 
------------------------------------------------------------------------------
--- isLocallyFree
------------------------------------------------------------------------------
+singularLocus     AffineVariety :=     AffineVariety => opts -> X -> Spec singularLocus ring X
+singularLocus ProjectiveVariety := ProjectiveVariety => opts -> X -> (
+    -- For a projective scheme X over a base ring k, singularlocus X is the locus where X is not smooth over k.
+    -- For a subspace X of a weighted projective space, this describes the locus
+    -- where X is not smooth as a stack over k. Thus, the coarse moduli space of X is "quasi-smooth" outside
+    -- singularLocus X, and in particular it has at most cyclic quotient singularities there.
+    R := assertWeightedZZGraded ring X;
+    S := ring presentation R;
+    -- jacobianIdeal lives in the ambient polynomial ring S and already
+    -- contains the presentation ideal of R, so the quotient is taken over S.
+    Proj(S / saturate jacobianIdeal(opts, R)))
 
-isLocallyFree = method(TypicalValue => Boolean)
-isLocallyFree SumOfTwists   := S -> isLocallyFree S#0
-isLocallyFree SheafOfRings  := O -> true
-isLocallyFree CoherentSheaf := F -> (
-    if (d := rank F) == 0 then return F == 0;
-    if isFreeModule module F then return true;
-    dim fittingIdeal(d,   module F) <= 0
-    and fittingIdeal(d-1, module F) == ideal 0_(ring variety F))
+isSmooth     AffineVariety := options singularLocus >> o -> X -> 1 == ideal singularLocus(X, o)
+isSmooth ProjectiveVariety := options singularLocus >> o -> X -> (
+     R := assertWeightedZZGraded ring X;
+     -- The singular locus of X is empty if the corresponding locus in the affine cone has dimension at most 0.
+     -- We don't need to saturate the corresponding ideal, for this purpose.
+     dim jacobianIdeal(o, R) <= 0)
 
------------------------------------------------------------------------------
--- Sheaf Hom and Ext
------------------------------------------------------------------------------
-
-sheafHom = method(TypicalValue => CoherentSheaf, Options => options Hom)
-sheafHom(SheafOfRings, SheafOfRings)  :=
-sheafHom(SheafOfRings, CoherentSheaf) :=
-sheafHom(CoherentSheaf, SheafOfRings)  :=
-sheafHom(CoherentSheaf, CoherentSheaf) := CoherentSheaf => opts -> (F, G) -> (
-    assertSameVariety(F, G); sheaf(variety F, Hom(module F, module G, opts)))
-
-sheafExt = new ScriptedFunctor from {
-    superscript => i -> new ScriptedFunctor from {
-	-- sheafExt^1(F, G)
-	argument => X -> applyMethod''(sheafExt, functorArgs(i, X))
-	},
-    argument => X -> applyMethod''(sheafExt, X)
-    }
-
-sheafExt(ZZ, SheafOfRings, SheafOfRings)  :=
-sheafExt(ZZ, SheafOfRings, CoherentSheaf) :=
-sheafExt(ZZ, CoherentSheaf, SheafOfRings)  :=
-sheafExt(ZZ, CoherentSheaf, CoherentSheaf) := CoherentSheaf => options Ext.argument >> opts -> (i, F, G) -> (
-    assertSameVariety(F, G); sheaf(variety F, Ext^i(module F, module G, opts)))
-
------------------------------------------------------------------------------
--- The following algorithm appears in:
--- Gregory G. Smith, Computing global extension modules,
--- Journal of Symbolic Computation, 29 (2000) 729-746.
--- See documentation of Ext^ZZ(CoherentSheaf,CoherentSheaf) for examples.
------------------------------------------------------------------------------
-
-protect TruncateDegree
--- TODO: implement Ext with DegreeLimit as an optimization
-Ext(ZZ, SheafOfRings,  SumOfTwists) :=
-Ext(ZZ, CoherentSheaf, SumOfTwists) := Module => opts -> (m,F,G') -> (
-    assertSameVariety(F, G');
-    X := variety F;
-    checkProjective X;
-    checkVariety(X, F);
-     G := G'#0;
-     e := G'#1#0;
-     M := module F;
-     N := module G;
-     R := ring M;
-    r := -infinity;
-    E := if dim M === 0 or m < 0 then R^0 else (
-          l := min(dim N, m);
-	  P := resolution flattenModule N;
-	  p := length P;
-	  n := dim ring P - 1;
-	  -- global Ext is composition of sheaf Ext and cohomology
-	  -- so we compute it as a Grothendieck spectral sequence
-	  -- in this case, it degenerates
-	if p < n-l then Ext^m(M, N, opts) else (
-	       a := max apply(n-l..p,j -> (max degrees P_j)#0-j);
-	    r = a+e-m+1;
-	    Ext^m(truncate(r, M), N, opts)));
-    -- When MinimalGenerators => false is given, we don't truncate
-    -- or prune E because the majority of uses of this function are
-    -- for computing Ext of sheaves, in which case only basis(0, E)
-    -- is needed and truncation is an unnecessary computation.
-    E = if opts.MinimalGenerators then prune truncate(e, E) else E;
-    -- This is the degree at which M was truncated, which
-    -- is used later for computing the Yoneda extension.
-    E.cache.TruncateDegree = r;
-    E)
-
-Ext(ZZ, SheafOfRings, SheafOfRings)  :=
-Ext(ZZ, SheafOfRings, CoherentSheaf) :=
-Ext(ZZ, CoherentSheaf, SheafOfRings)  :=
-Ext(ZZ, CoherentSheaf, CoherentSheaf) := Module => opts -> (n,F,G) -> (
-    E := Ext^n(F, G(>=0), opts ++ { MinimalGenerators => false });
-    k := coefficientRing ring E;
-    V := k^(rank source basis(0, E));
-    V.cache.formation = FunctionApplication { Ext, (n, F, G) };
-    V.cache.TruncateDegree = E.cache.TruncateDegree;
-    V)
-
------------------------------------------------------------------------------
--- hh: Hodge decomposition
------------------------------------------------------------------------------
--- TODO: HodgeTally for pretty printing the Hodge diamond
-
-hh = new ScriptedFunctor from {
-     superscript => (
-	  pq -> new ScriptedFunctor from {
-	       argument => X -> (
-		    a := (pq,X);
-		    f := lookup_hh ( class \ a );
-		    if f === null then error "no method available";
-	       	    f a
-		    )
-	       }
-	  )
-     }
-
-hh(Sequence,ProjectiveVariety) := (pq,X) -> if X.cache.?hh and X.cache.hh#?pq then X.cache.hh#pq else (
-     (p,q) := pq;
-     if class p =!= ZZ or class q =!= ZZ then error "expected integer superscripts";
-     d := dim X;
-     pqs := { (p,q), (q,p), (d-p,d-q), (d-q,d-p) };
-     (p,q) = min { (p,q), (q,p), (d-p,d-q), (d-q,d-p) };
-     h := rank HH^q cotangentSheaf(p,X);
-     if not X.cache.?hh then X.cache.hh = new MutableHashTable;
-     scan(pqs, pq -> X.cache.hh#pq = h);
-     h)
-
-euler ProjectiveVariety := X -> (
-     d := dim X;
-     sum(0 .. d, j -> hh^(j,j) X + 2 * sum(0 .. j-1, i -> (-1)^(i+j) * hh^(i,j) X)))
+-- The following functions check whether a variety over a field is Cohen-Macaulay and equidimensional.
+-- (For X connected, this is equivalent to just being Cohen-Macaulay.)
+-- Depth::isCohenMacaulay checks only at the origin,
+-- but TestIdeals::isCohenMacaulay checks globally.
+-- cf. https://github.com/Macaulay2/M2/issues/4201
+isCohenMacaulay     AffineVariety := true >> o -> X -> ( needsPackage "TestIdeals"; isCohenMacaulay(ring X, o) ) -- FIXME
+isCohenMacaulay ProjectiveVariety := {}   >> o -> X -> (
+    M := torsionFreeLift OO_X^1;
+    S := ring M; -- Thus S is a graded polynomial ring, and M is R = S/I as an S-module,
+    -- for a graded ring R with X = Proj(R).
+    if degreeLength S =!= 1 then error "expected degree length 1";
+    degs := degrees S; -- This is a list of the form {1,9,15,22}, say.
+    dimS := numgens S; -- So the ring S has dimension dimS.
+    dimR := dim M;
+    sumOfWeights := first sum degs; -- This is sum_i |x_i|, where S = k[x_0,...,x_(n-1)].
+    S.cache ??= new MutableHashTable;
+    w := S.cache.Dualizing ??= S^{-sumOfWeights};
+    -- We fix the dualizing module w, as a graded S-module (even though the grading is irrelevant
+    -- for this function). As a result, Macaulay2 automatically remembers Ext^i(M, w)
+    -- (for a number i), in case another function has computed that module earlier.
+    flag := true;
+    i := dimS - dimR + 1;
+    while flag and (i < dimS) do ( -- Since R is graded, it suffices to check that the S-module Ext^i(M,w)
+	-- is supported at the origin for dim(S)-dim(R) < i < dim(S).
+	if dim Ext^i(M, w) > 0 then flag = false;
+	i = i + 1);
+    flag)
 
 -----------------------------------------------------------------------------
 -- Subpackages
 -----------------------------------------------------------------------------
 
+load "./Varieties/CoherentSheaves.m2"
+load "./Varieties/Functors.m2"
 load "./Varieties/SheafMaps.m2"
---load "./Varieties/SheafComplexes.m2"
+if HomologicalAlgebraPackage === "Complexes" then
+load "./Varieties/SheafComplexes.m2"
 
 -----------------------------------------------------------------------------
 -- Tests
@@ -811,7 +427,8 @@ load "./Varieties/tests-varieties.m2"
 load "./Varieties/tests-sheaves.m2"
 load "./Varieties/tests-functors.m2"
 load "./Varieties/tests-maps.m2"
---load "./Varieties/tests-complexes.m2"
+if HomologicalAlgebraPackage === "Complexes" then
+load "./Varieties/tests-complexes.m2"
 
 -----------------------------------------------------------------------------
 -- Documentation
@@ -842,9 +459,13 @@ Node
     Work on the type @TO SheafMap@ and related algorithms began at a Macaulay2
     @HREF{"https://aimath.org/pastworkshops/macaulay2efie.html", "workshop"}@ at the
     @HREF{"https://aimath.org", "American Institute of Mathematics"}@ in September 2023.
+    In 2026, most functions were revised to work for subspaces of weighted projective spaces.
   Contributors
-    @HREF("https://www3.nd.edu/~craicu/", "Claudiu Raicu")@ contributed to the development of this package.
+    @HREF("https://johndcobb.github.io/", "John Cobb")@ and
+    @HREF("https://academicweb.nd.edu/~craicu/", "Claudiu Raicu")@ contributed to the development of this package.
   SeeAlso
+    "varieties"
+    "coherent sheaves"
     "Schubert2::Schubert2"
     "GKMVarieties::GKMVarieties"
     "NormalToricVarieties::NormalToricVarieties"
@@ -863,7 +484,8 @@ Node
 load "./Varieties/doc-varieties.m2"
 load "./Varieties/doc-sheaves.m2"
 load "./Varieties/doc-maps.m2"
---load "./Varieties/doc-complexes.m2"
+if HomologicalAlgebraPackage === "Complexes" then
+load "./Varieties/doc-complexes.m2"
 load "./Varieties/doc-functors.m2"
 load "./Varieties/euler-doc.m2"
 load "./Varieties/genus-doc.m2"
@@ -888,6 +510,7 @@ debug needsPackage "Varieties"
 check "Varieties"
 
 
+-- The following commands need more complete versions of SheafMaps.m2 and SheafComplexes.m2 than we have at this writing.
 Q = QQ[x_1..x_3];
 X = Proj Q;
 K = koszulComplex vars Q;

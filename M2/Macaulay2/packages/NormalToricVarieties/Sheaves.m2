@@ -22,9 +22,13 @@ normalToricVariety Ring := NormalToricVariety => opts -> S -> (
     if S.?variety and instance(S.variety, NormalToricVariety) then S.variety
     else error "no normal toric variety associated with ring")
 
+-- TODO: document for consistency?
+irrelevantIdeal NormalToricVariety :=
 ideal NormalToricVariety := Ideal => (
     cacheValue symbol ideal) (
     X -> (
+	-- TODO: in non-simplicial case, it's still
+	-- useful to have ideal X to compute the dual
     	S := ring X;
     	ideal apply (max X, L -> product (numgens S, 
 		i -> if member (i,L) then 1_S else S_i) 
@@ -51,11 +55,10 @@ sheaf (NormalToricVariety, Module) := CoherentSheaf => (X,M) -> (
 	    symbol cache   => new CacheTable
 	    }
 	));
-sheaf (NormalToricVariety, Ring) := SheafOfRings => (X,R) -> (
+sheaf (NormalToricVariety, Ring) := SheafOfRings => (X,R) -> X.cache.sheaf ??= (
     if ring X =!= R then 
 	error "-- expected the ring of the variety";
-    -- TODO: simplify when https://github.com/Macaulay2/M2/issues/3351 is fixed
-    X.sheaf = X.sheaf ?? new SheafOfRings from {
+    new SheafOfRings from {
       	symbol variety => X, 
       	symbol ring    => R
 	}
@@ -64,18 +67,37 @@ sheaf NormalToricVariety := SheafOfRings => X -> sheaf_X ring X
 
 installMethod(symbol _, OO, NormalToricVariety, SheafOfRings => (OO,X) -> sheaf(X, ring X))
 
+-- TODO: combine with killH0 in Varieties.m2
+killH0 := -*(cacheValue symbol TorsionFree)*- (M -> if (H0 := saturate(0*M, ideal variety ring M)) == 0 then M else M / H0)
+
 -- Add a new strategy as a hook
 addHook((minimalPresentation, CoherentSheaf), Strategy => symbol NormalToricVarieties, (opts, F) ->
     if instance(X := variety F, NormalToricVariety) then (
+	-- c.f. twistedGlobalSectionsModule in Varieties.m2
     	M := module F;
     	S := ring M;
     	B := ideal X;
-    	N := saturate(image map(M,S^0,0), B);
-    	if N != 0 then M = M/N;
-    	C := freeResolution M;
+	N := killH0 M;
+	C := freeResolution N;
     	-- is there a better bound?
 	a := max(1, max apply(length C + 1, i -> i + max flatten degrees C_i));
-	return sheaf(X, minimalPresentation Hom(B^[a], M)) )
+	F.cache.TorsionFree = N;
+	F.cache.GlobalSectionLimit = max(0, a);
+	M' := minimalPresentation if a <= 0 then N else target(
+	    -- consider the sequence 0 -> B^[a] -> S -> S/B^[a] -> 0
+	    inc := inducedMap(module S, module B^[a]);
+	    iso := inducedMap(Hom(S, N), N);
+	    -- we compute the map N -> Gamma_* F as a limit by
+	    -- applying Hom(-,N) to the sequence above
+	    phi := Hom(inc, N, MinimalGenerators => true) * iso);
+	-- now we compute the center map in the sequence
+	-- 0 -> HH^0_B(M) -> M -> Gamma_* F -> HH^1_B(M) -> 0
+	iota := inverse M'.cache.pruningMap; -- map from Gamma_* F to its minimal presentation
+	quot := inducedMap(N, M);            -- map from M to N = M/HH^0_B(M)
+	F.cache.SaturationMap = if a <= 0 then iota * quot else iota * phi * quot;
+	F' := sheaf(X, M');
+	F'.cache.pruningMap = sheaf(X, F.cache.SaturationMap);
+	F')
     )
 
 cotangentSheaf NormalToricVariety := CoherentSheaf => opts -> (
@@ -104,6 +126,17 @@ cotangentSheaf(List, NormalToricVariety) := CoherentSheaf => opts -> (a, X) -> (
     then X#(cotangentSheaf, a)
     else X#(cotangentSheaf, a) = tensor apply(#a, i -> pullback(X^[i], cotangentSheaf(a#i, Xs#i))))
 
+-- This additional hook is valid beyond toric varieties, but for toric varieties
+-- it essentially builds on `monomials ToricDivisor` for basis of the Cox ring.
+-- basis' calls rawHilbertBasis which uses a parallelized algorithm from Normaliz,
+-- hence is significantly faster than the standard algorithm in the engine.
+-- Note: this computation can't be interrupted without restarting M2,
+-- and the order of resulting monomials may be different.
+importFrom_Core "raw"
+importFrom_Truncations "basis'"
+addHook((basis, List, List, Module), Strategy => Toric,
+    (opts, lo, hi, M) -> if degreeLength ring M > 1 and lo === hi and #lo != 0
+    and instance(variety ring M, NormalToricVariety) then raw basis'(lo, M, opts))
 
 -- THIS FUNCTION IS NOT EXPORTED.  Given a normal toric variety, this function
 -- creates a HashTable describing the cohomology of all twists of the
@@ -135,6 +168,7 @@ setupHHOO = X -> (
 	);
     -- create rings
     degS := degrees S; 
+    ClX := classGroup X;
     X.cache.rawHHOO = new HashTable from apply(d+1, 
 	i -> {i, apply(sigma#i, s -> (
 	  	    v := - degree product(n, 
@@ -143,7 +177,7 @@ setupHHOO = X -> (
 	  	    degT := apply(n, 
 	    		j -> if member(j,s#0) then -degS#j else degS#j
 			);
-	  	    T := (ZZ/2)(monoid [gens S, Degrees => degT]);
+		    T := (ZZ/2)(monoid [gens S, Degrees => degT, DegreeGroup => ClX]);
 	  	    {v,T,s#0,s#1}
 		    )
 		)
@@ -215,6 +249,12 @@ cohomology (ZZ, NormalToricVariety, CoherentSheaf) := Module => opts -> (i,X,F) 
 
 cohomology (ZZ, NormalToricVariety, SheafOfRings) := Module => opts -> 
     (i, X ,O) -> HH^i (X, O^1)
+
+cohomology (ZZ, NormalToricVariety, SheafMap) := Matrix =>
+    lookup(cohomology, ZZ, ProjectiveVariety, SheafMap)
+
+cohomology (ZZ, NormalToricVariety, Complex) := Complex =>
+    lookup(cohomology, ZZ, ProjectiveVariety, Complex)
 
 -- Add a new strategy as a hook
 addHook((euler, CoherentSheaf), Strategy => symbol NormalToricVarieties, F ->

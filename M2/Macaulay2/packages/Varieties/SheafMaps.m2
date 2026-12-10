@@ -2,19 +2,41 @@ export {
     -- Types
     "SheafMap",
     -- Methods
---  "isLiftable",
---  "yonedaSheafExtension",
---  "yonedaSheafExtension'",
---  "cotangentSurjection",
---  "eulerSequence",
---  "idealSheafSequence",
---  "embeddedToAbstract",
---  "ExtLongExactSequence",
+    -- "isLiftable",
     }
+
+-- TODO:
+-- extend, horseshoeResolution, connectingExtMap
 
 -----------------------------------------------------------------------------
 -- Local utilities
 -----------------------------------------------------------------------------
+
+-- TODO: use in autotruncate and anywhere else min or max of degrees is used
+commonMinimum = (C, L) -> (
+    if #L == 0 then return -infinity;
+    R := ring linealitySpace C;
+    A := -entries facets C;
+    (B, b) := facets(C + convexHull matrix transpose L); -- 16% of time
+    -- TODO: is the assumption here correct?
+    inds := positions(entries lift(B, R), v -> isMember(v, A));
+    P := polyhedronFromHData(B^inds, b^inds);
+    first entries transpose sub(vertices P, R)) -- <5% of time
+-- Maximum of deg(generator of P_j) - j for a <= j <= b.
+-- This is the part of the regularity bound used to truncate the first argument of Ext.
+partialRegularity = (P, a, b) ->
+    max apply(a .. b, j -> (max degrees P_j)#0 - j)
+
+-- P is a list of ambient resolutions and L the corresponding capped dimensions.
+-- Return the truncation degree for Ext^m, or null when no truncation is needed.
+extTruncationBound = (P, L, m) -> (
+    n := dim ring first P - 1;
+    p := apply(P, length);
+    -- If max p < n - max L, the spectral sequence degenerates without truncation.
+    if max p < n - max L then null else (
+        -- Use the partial regularity of each resolution between n - L_i and p_i.
+        a := max apply(#P, i -> partialRegularity(P#i, n - L#i, p#i));
+        a - m + 1))
 
 -- given a graded map, truncate only the source
 -- and return the inclusion composed with the map
@@ -24,7 +46,8 @@ subtruncate = { MinimalGenerators => false } >> opts -> (degs, f) -> truncate(, 
 -- truncate only the sources of the corresponding
 -- matrices until they all have the same source
 autotruncate = { MinimalGenerators => false } >> opts -> L -> (
-    deg := max apply(L, f -> f.degree);
+    degs := apply(L, f -> f.degree);
+    deg := if same degs then -infinity else max degs;
     apply(L, f -> subtruncate(deg, f.map, opts)))
 
 -----------------------------------------------------------------------------
@@ -34,21 +57,25 @@ autotruncate = { MinimalGenerators => false } >> opts -> L -> (
 SheafMap = new Type of HashTable
 SheafMap.synonym = "morphism of sheaves"
 
--- Temporarily moved here
-importFrom_Core { "isMorphism", "isAbelianCategory" }
-isMorphism SheafMap := isAbelianCategory CoherentSheaf := x -> true
-
+varietyWarn = true
 -- TODO: if over affine variety, dehomogenize the maps
+-- TODO: toExternalString doesn't capture the source/target of phi;
+-- should it be inferred from G and F when reconstructing the map?
+-- WARNING: this is not well-defined map(OO_X^{1}, OO_X^1, matrix {{x_0}})
+-- TODO: perhaps we should do some minimal checks?? or add big warning about this
 map(CoherentSheaf, CoherentSheaf, Matrix) := SheafMap => opts -> (G, F, phi) -> (
     if variety G =!= variety F then error "expected sheaves over the same variety";
-    if not instance(variety F, ProjectiveVariety) then error "maps of sheaves not yet implemented on other varieties";
-    deg := if opts.Degree =!= null then opts.Degree else min flatten degrees source phi;
-    phi  = if module G =!= target phi then inducedMap(module G, target phi) * phi else phi;
+    if varietyWarn and not instance(variety F, ProjectiveVariety) then (
+	varietyWarn = false; printerr "maps of sheaves are experimental over the given variety");
+    -- FIXME: not correct in multigraded case if source phi is generated in multiple degrees
+    deg := if opts.Degree =!= null then opts.Degree else min degrees source phi;
+    -- FIXME: what's the right thing here e.g. for sheaf id_(S^{-2})
+    phi  = if module G =!= target phi then try inducedMap(module G, target phi) * phi else phi else phi;
     new SheafMap from {
 	symbol variety => variety F,
         symbol source => F,
         symbol target => G,
-        symbol degree => deg,
+        symbol degree => if instance(deg, ZZ) then {deg} else deg,
         symbol map => phi,
         symbol cache => new CacheTable
         }
@@ -60,15 +87,18 @@ map(Nothing, CoherentSheaf, Matrix) := SheafMap => opts -> (null, G, psi) -> map
 -- TODO: accept a list of lists instead of matrix
 
 -- when phi is constructed by truncation >= d
-map(CoherentSheaf, CoherentSheaf, Matrix, ZZ)             := SheafMap => opts -> (G, F, phi, d) -> map(G, F, phi, Degree => d)
+map(CoherentSheaf, CoherentSheaf, Matrix, ZZ)             :=
+map(CoherentSheaf, CoherentSheaf, Matrix, List)           := SheafMap => opts -> (G, F, phi, d) -> map(G, F, phi, Degree => d)
 map(CoherentSheaf, CoherentSheaf, Matrix, InfiniteNumber) := SheafMap => opts -> (G, F, phi, d) -> (
     if d === -infinity then map(G, F, phi) else error "unexpected degree for map of sheaves")
--- TODO: support map(F, F, 1) and map(F, G, 0) for identity and zero maps
+
 map(CoherentSheaf, CoherentSheaf, ZZ)                     := SheafMap => opts -> (G, F, n)      -> (
-    if n === 0 then sheaf map(module G, module F, 0) else
     if F === G then n * id_G else
+    if n === 0 then map(G, F, map(module G, module F, 0)) else
     error "expected 0 or source and target equal")
-map(CoherentSheaf, CoherentSheaf, SheafMap)               := SheafMap => opts -> (G,F,phi)      -> sheaf map(G,F,matrix phi)
+map(CoherentSheaf, CoherentSheaf, SheafMap)               := SheafMap => opts -> (G, F, phi)    -> (
+    sheaf map(G,F, matrix phi))
+
 map(CoherentSheaf, Module, ZZ) := SheafMap => opts -> (F, M, n) -> (
     if n === 0 then sheaf map(module F, M, 0) else
     if M === module F then n * id_F else
@@ -77,11 +107,15 @@ map(Module, CoherentSheaf, ZZ) := SheafMap => opts -> (M, F, n) -> (
     if n === 0 then sheaf map(M, module F, 0) else
     if M === module F then n * id_F else
     error "expected 0 or source and target equal")
-sheaf SheafMap             := SheafMap =>  phi        -> sheaf matrix phi
+
+-- TODO: assert that this doesn't erase the formation data
+sheaf SheafMap             := SheafMap =>  phi        -> phi -- sheaf matrix phi
 sheaf Matrix := Matrix^~   := SheafMap =>  phi        -> sheaf(variety ring phi, phi)
-sheaf(Matrix, ZZ)          := SheafMap => (phi, d)    -> sheaf(variety ring phi, phi, d)
+sheaf(Matrix, ZZ)          :=
+sheaf(Matrix, List)        := SheafMap => (phi, d)    -> sheaf(variety ring phi, phi, d)
 sheaf(Variety, Matrix)     := SheafMap => (X, phi)    -> map(sheaf_X target phi, sheaf_X source phi, phi)
-sheaf(Variety, Matrix, ZZ) := SheafMap => (X, phi, d) -> map(sheaf_X target phi, sheaf_X source phi,
+sheaf(Variety, Matrix, ZZ)   :=
+sheaf(Variety, Matrix, List) := SheafMap => (X, phi, d) -> map(sheaf_X target phi, sheaf_X source phi,
     truncate(d, phi, MinimalGenerators => false), d)
 
 random(CoherentSheaf, CoherentSheaf) := SheafMap => o -> (F, G) -> map(F, G, random(F.module, G.module, o))
@@ -101,7 +135,7 @@ isWellDefined SheafMap := f -> (
 	instance(f.target, CoherentSheaf) and
 	instance(f.cache, CacheTable) and
 	instance(f.map, Matrix) and
-	(instance(f.degree, ZZ) or f.degree == infinity),
+	(instance(f.degree, List) or f.degree == infinity),
 	"the hash table does not have the expected values")
     -- mathematical checks
     and assert'(ring matrix f === ring X,
@@ -114,8 +148,8 @@ isWellDefined SheafMap := f -> (
 	"target of the sheaf map does not match the target of the underlying matrix")
     and assert'(F  == sheaf(X, source matrix f),
 	"source of the sheaf map does not match the source of the underlying matrix")
-    and assert'(d >= min flatten degrees F, -- maybe not strictly necessary
-	"expected the degree of the sheaf map to be at least as high as the degrees of the source")
+--    and assert'(d >= min degrees F, -- maybe not strictly necessary
+--	"expected the degree of the sheaf map to be at least as high as the degrees of the source")
     and assert'(try ( isWellDefined map(module G, F' := truncate(d, module F, MinimalGenerators => false),
 	 -- TODO: should we use F' here or truncation of source matrix f?
          matrix f * inducedMap(source matrix f, F') ) ) else false,
@@ -129,15 +163,21 @@ variety SheafMap := Variety       => f -> f.variety
 ring    SheafMap := SheafOfRings  => f -> sheaf f.variety
 matrix  SheafMap := Matrix   => o -> f -> f.map
 -- TODO: does this make sense, or should all sheaf maps be degree zero?
-degree  SheafMap := ZZ            => f -> degree f.map
+degree  SheafMap := List          => f -> degree f.map
 -- TODO: add a method that returns f.degree
 
-image    SheafMap := CoherentSheaf =>         f -> sheaf(f.variety, image    matrix f)
-kernel   SheafMap := CoherentSheaf => opts -> f -> sheaf(f.variety, kernel   matrix f)
-coimage  SheafMap := CoherentSheaf =>         f -> sheaf(f.variety, coimage  matrix f)
-cokernel SheafMap := CoherentSheaf =>         f -> sheaf(f.variety, cokernel matrix f)
+kernel   SheafMap := CoherentSheaf => o -> f -> sheaf(f.variety,   kernel(f.map, o))
+cokernel SheafMap := CoherentSheaf =>      f -> sheaf(f.variety, cokernel f.map)
+coimage  SheafMap := CoherentSheaf =>      f -> sheaf(f.variety,  coimage f.map)
+image    SheafMap := CoherentSheaf =>      f -> sheaf(f.variety,    image f.map)
 
-isSurjective SheafMap := Boolean => f -> coker f == 0
+-- TODO: are there any tricks for checking injectivity/surjectivity?
+-- e.g. check surjectivity of the module map after tensoring with k?
+isInjective   SheafMap := Boolean => f ->   kernel f == 0
+isSurjective  SheafMap := Boolean => f -> cokernel f == 0
+isIsomorphism SheafMap := Boolean => f -> isInjective f and isSurjective f
+-- TODO: should this also check that the degree is set correctly?
+isHomogeneous SheafMap := Boolean => f -> isHomogeneous matrix f
 
 -- TODO: is sheaf sufficient here, or should we specify source/target/degree?
 cover   SheafMap := SheafMap => f -> sheaf(f.variety, cover   matrix f)
@@ -160,8 +200,6 @@ SheafMap == SheafMap := Boolean => (psi, phi) -> psi === phi or (
 SheafMap == ZZ := Boolean => (f, n) -> ( if n === 0 then image f == n else matrix(prune f) == n)
 ZZ == SheafMap := Boolean => (n, f) -> f == n
 
-isIsomorphism SheafMap := Boolean => f -> ker f == 0 and coker f == 0
-
 -- TODO: isomorphisms of modules are cached under Y.cache.cache.Isomorphisms,
 -- where Y is the youngest of the modules, but currently isomorphisms of sheaves
 -- is simply cached under the source. We should fix this.
@@ -176,10 +214,11 @@ isIsomorphic(CoherentSheaf, CoherentSheaf) := Boolean => o -> (F, G) -> (
     then (( G.cache.Isomorphisms ??= new MutableHashTable )#F = (M, N); true)
     else false)
 
+-- TODO: check if F and G are vector bundles first, and if so compare their double duals
+
 -- TODO: perhaps better would be to construct random
 -- maps F --> G and check their kernel and cokernel.
 isIsomorphic(CoherentSheaf, CoherentSheaf) := Boolean => o -> (F, G) -> F === G or (
-    if F === G then return true;
     if G.cache.?Isomorphisms
     and G.cache.Isomorphisms#?F then return true;
     -- Note: sometimes calling isIsomorphic(prune F, prune G) is faster,
@@ -223,11 +262,17 @@ SheafMap + SheafMap := (f, g) -> map(target f, source f, sum autotruncate {f, g}
 SheafMap - SheafMap := (f, g) -> f + (-g)
 
 -- composition
+-- TODO: add tests with canonicalMap(source f, ker f) * map(ker f, ...)
 SheafMap * SheafMap := SheafMap => (f, g) -> (
     (d, e) := (f.degree, g.degree);
     (m, n) := (matrix f, matrix g);
+    -- if matrices compose, the task is easy
+    if source m === target n then
+    return map(target f, source g, m * n);
+    -- otherwise, need to truncate
     if d < e then
     m = truncate(d, m, MinimalGenerators => false);
+    if d < infinity then
     n = truncate(d, n, MinimalGenerators => false);
     if d >= e
     then map(target f, source g, m * inducedMap(source m, target n) * n)
@@ -254,9 +299,8 @@ quotient'(SheafMap, SheafMap) := SheafMap => opts -> (f, g) -> (
     map(target f, target g, quotient'(autotruncate(f, g), opts)))
 
 -- base change
--- FIXME: this is a kludge; should we define Section as the parent of SheafOfRings?
-promote(SheafMap, Nothing)     := SheafMap => (f, O) -> if O === ring f         then f else error "base change of maps of sheaves is not yet implemented"
-promote(SheafMap, RingElement) := SheafMap => (f, R) -> if R === ring variety f then f else error "base change of maps of sheaves is not yet implemented"
+
+-- FIXME: another kludge to get RingElement * Complex to work
 
 -- printing
 -- TODO: use abbreviations for source and target
@@ -271,6 +315,7 @@ toExternalString SheafMap := toString @@ describe
 -----------------------------------------------------------------------------
 -- isLiftable, lift
 -----------------------------------------------------------------------------
+
 --general method: checks whether a map phi is in the image of
 --the map Hom(eta,target phi)
 isLiftable = method()
@@ -282,7 +327,8 @@ isLiftable(Matrix, Matrix) := (phi, eta) -> (
 --checks whether a sheaf map represented by a map
 --phi : M(\geq e) --> N can be factored through
 --a smaller truncation of the module M
-isLiftable(SheafMap, ZZ) := (shphi, d) -> (
+isLiftable(SheafMap, ZZ)   :=
+isLiftable(SheafMap, List) := (shphi, d) -> (
     phi := matrix shphi;
     M := module source shphi;
     eta := inducedMap(truncate(d, M, MinimalGenerators => false), source phi);
@@ -300,12 +346,13 @@ lift'(Matrix, Matrix) := Matrix => (phi, eta) -> (
 --phi : M(\geq d) --> N to a map M(\geq e) --> N that represents
 --the same morphism of sheaves, if possible
 --WARNING: this method does not actually verify if the lift is possible
-lift'(SheafMap,ZZ) := SheafMap => (shphi,e) -> (
+lift'(SheafMap, ZZ)   :=
+lift'(SheafMap, List) := SheafMap => (shphi, e) -> (
     d := shphi.degree;
     phi := matrix shphi;
     M := module source shphi;
     eta := inducedMap(truncate(e, M, MinimalGenerators => false), source phi);
-    sheaf(lift'(phi, eta), e))
+    sheaf(variety shphi, lift'(phi, eta), e))
 
 --lifts a sheaf map shphi represented by a module map
 --phi : M(\geq d) --> N to a map M(\geq e) --> N that represents
@@ -316,9 +363,11 @@ lift SheafMap := SheafMap => o -> shphi -> (
     if shphi == 0 then return shphi;
     d := shphi.degree;
     M := module source shphi;
-    m := min flatten degrees M;
-    while isLiftable(shphi,d-1) and d > m do d = d-1;
-    lift'(shphi, d))
+    m := min degrees M;
+    -- TODO: use multigraded regularity?
+    for one in entries \ (degreeGroup ring M)_* do
+    while d > m and try isLiftable(shphi, d-one) else false do d = d-one;
+    try lift'(shphi, d) else shphi)
 
 -*lift(Matrix,Matrix) := Matrix => opts -> (phi,eta) -> (
     newPhi := homomorphism'(phi);
@@ -333,9 +382,11 @@ inducedMap(CoherentSheaf, CoherentSheaf, SheafMap) := SheafMap => opts -> (G, F,
 -----------------------------------------------------------------------------
 -- Direct sums and components
 -----------------------------------------------------------------------------
+
 --WARNING: the current direct sum of sheaves does not cache components
 SheafMap.directSum = args -> (
     assert(#args>0);
+    if #args === 1 then return args#0;
     X := variety args#0;
     if not same apply(args, variety) then error "expected maps of sheaves over the same variety";
     DS := map(
@@ -353,13 +404,23 @@ components SheafMap := List => phi -> if phi.cache.?components then phi.cache.co
 -----------------------------------------------------------------------------
 -- Tensors and exterior/symmetric powers
 -----------------------------------------------------------------------------
+
 -- TODO: take care of the case when the rings are different
 -- FIXME: the source and target sheaves are not correct in this version
-tensor(SheafMap, SheafMap) := SheafMap => (phi, psi) -> sheaf(matrix phi ** matrix psi)
--- tensor(SheafMap, SheafMap) := SheafMap => (phi, psi) -> (
---     map(target phi ** target psi,
--- 	source phi ** source psi,
--- 	matrix phi ** matrix psi))
+-- TODO: make sure formation is set correctly in source and target
+--tensor(SheafMap, SheafMap) := SheafMap => (phi, psi) -> sheaf(matrix phi ** matrix psi)
+tensor(SheafMap, SheafMap) := SheafMap => (f, g) -> (
+    assertSameVariety(target f, target g);
+    assertSameVariety(source f, source g);
+    O := ring target f;
+    if f === id_(O^1) then return g;
+    if g === id_(O^1) then return f;
+    map(target f ** target g,
+	source f ** source g,
+	matrix f ** matrix g,
+	-- note this is f.degree, the degree the representative lives in, and not
+	-- degree f, which is the internal degree of the matrix f.map.
+	Degree => f.degree + g.degree))
 
 --possible fix for ill-definedness of tensor product
 -*tensor(SheafMap, SheafMap) := SheafMap => (phi, psi) -> (
@@ -370,10 +431,16 @@ tensor(SheafMap, SheafMap) := SheafMap => (phi, psi) -> sheaf(matrix phi ** matr
 
 SheafMap ** SheafMap      := SheafMap => (phi, psi) -> tensor(phi, psi)
 SheafMap ** CoherentSheaf := SheafMap => (phi,   F) -> tensor(phi, id_F)
-CoherentSheaf ** SheafMap := SheafMap => (F,   phi) -> tensor(id_F, phi)
--- TODO: what do these do?!
-SheafMap ** SheafOfRings  := SheafMap => (phi, O) -> phi ** (O^1)
-SheafOfRings ** SheafMap  := SheafMap => (O, phi) -> (O^1) ** phi
+CoherentSheaf ** SheafMap := SheafMap => (F,   phi) -> tensor(id_F, phi) 
+
+-- base change, extension of scalars, etc.
+-- TODO: confirm that changing rings behaves mathematically sound
+SheafMap ** Ring         := baseChange(SheafMap, Ring)         := SheafMap => (f, R) -> baseChange(f, sheaf R)
+SheafMap ** SheafOfRings := baseChange(SheafMap, SheafOfRings) := SheafMap => (f, O) -> (
+    if O === ring f then return f;
+    map(baseChange(target f, O), baseChange(source f, O), (matrix f) ** O.ring, Degree => f.degree))
+SheafOfRings ** SheafMap := Ring ** SheafMap := SheafMap => (O, f) -> baseChange(f, O)
+-- TODO: add ** RingMap
 
 SheafMap^** ZZ := SheafMap => (f, n) -> BinaryPowerMethod(f, n, tensor,
     f -> id_((sheaf variety f)^1),
@@ -385,7 +452,7 @@ Matrix  ^** ZZ := Matrix   => (f, n) -> BinaryPowerMethod(f, n, tensor,
     f -> error "Matrix ^** ZZ: expected non-negative integer")
 
 -- twist notation
-SheafMap(ZZ) := SheafMap => (phi, d) -> phi ** OO_(variety phi)^1(d)
+SheafMap(ZZ) := SheafMap List := SheafMap Sequence := SheafMap => (phi, d) -> phi ** OO_(variety phi)^1(d)
 
 -- TODO: can we also make the target to be the dual of the original source?
 dual SheafMap := SheafMap => options(dual, Matrix) >> o -> f -> map(null, dual target f, dual(matrix f, o))
@@ -393,25 +460,60 @@ dual SheafMap := SheafMap => options(dual, Matrix) >> o -> f -> map(null, dual t
 exteriorPower (ZZ, SheafMap) := SheafMap => o -> (d, phi) -> sheaf(phi.variety,  exteriorPower(d, matrix phi, o))
 symmetricPower(ZZ, SheafMap) := SheafMap =>      (d, phi) -> sheaf(phi.variety, symmetricPower(d, matrix phi))
 
+wedgeProduct(ZZ, ZZ, CoherentSheaf) := SheafMap => (p, q, F) -> sheaf(F.variety, wedgeProduct(p, q, module F))
+
+comultiplication(ZZ, CoherentSheaf) := SheafMap => (i, F) -> sheaf(F.variety, comultiplication(i, module F))
+
+koszul(ZZ, SheafMap) := SheafMap => (i, f) -> (
+    F := source f;
+    G := exteriorPower(i-1, F);
+    g := comultiplication(i, F);
+    (id_G ** f) * g)
+
 -----------------------------------------------------------------------------
 -- inverse
 -----------------------------------------------------------------------------
+-- this is a hacky heuristic for finding a small degree
+-- to truncate before computing inverse of a sheaf map
+inverse' = g -> (
+    -- TODO: should use multigraded regularity
+    e := max(regularity ker g, regularity coker g);
+    r := degreeLength ring g;
+    d := toList(r : e + 1);
+    N := ZZ^r;
+    h := try inverse g;
+    if h =!= null then return (h, toList(r : -infinity));
+    -- d = e + 1 is the safe starting degree, and it has to be tried here: the
+    -- loop below only ever tries d - e_i, so without this h would still be
+    -- null whenever the very first step down already fails to be invertible.
+    h = try inverse truncate(d, g, MinimalGenerators => false);
+    for i to r - 1 do (
+	g0 := null;
+	d' := null;
+	g' := g;
+	while g' =!= g0 do (
+	    g0 = g';
+	    d' = d - entries N_i;
+	    g' = truncate(d', g, MinimalGenerators => false);
+	    try h = inverse g'
+	    then d = d' else break)
+	);
+    if h =!= null then (h, d) else
+    error "could not invert sheaf map")
+
 inverse SheafMap := SheafMap => f -> SheafMap.InverseMethod f
-SheafMap.InverseMethod = (cacheValue symbol inverse) (f -> (
+SheafMap.InverseMethod = f -> f.cache.inverse ??= (
     X := variety f;
     g := matrix f;
+    r := degreeLength ring g;
     -- truncate the underlying map so it is an isomorphism
-    -- TODO: make this more efficient, e.g. look at degrees of ann coker g
-    e := max(regularity ker g, regularity coker g);
-    -- TODO: this is kludgy, but maybe it works?
-    h := try inverse g else inverse truncate(e + 1, g);
     -- then invert and sheafify the new map
+    (h, d) := try (inverse g, toList(r : -infinity)) else inverse' g;
     -- We want:
     -- source f ==  target h
     -- target f === source h
     map(sheaf_X source g, sheaf_X source h,
-	inducedMap(source g, target h) * h, e + 1))
-    )
+	inducedMap(source g, target h) * h, d))
 
 SheafMap#1 = f -> (
     if source f === target f then id_(target f)
@@ -421,14 +523,22 @@ SheafMap^ZZ := SheafMap => BinaryPowerMethod
 -----------------------------------------------------------------------------
 -- sheafHom and Hom
 -----------------------------------------------------------------------------
-sheafHom(SheafMap, SheafMap)      := SheafMap => o -> (phi, psi) -> (dual phi) ** psi
-sheafHom(SheafMap, CoherentSheaf) := SheafMap => o -> (phi, F) -> sheafHom(phi, id_F)
-sheafHom(CoherentSheaf, SheafMap) := SheafMap => o -> (F, phi) -> sheafHom(id_F, phi)
-sheafHom(SheafMap, SheafOfRings)  := SheafMap => o -> (phi, O) -> sheafHom(phi, id_(O^1))
-sheafHom(SheafOfRings, SheafMap)  := SheafMap => o -> (O, phi) -> sheafHom(id_(O^1), phi)
+-- TODO: does sheafExt of sheaf maps also make sense?
+sheafHom(SheafMap, CoherentSheaf) := SheafMap => o -> (f, G) -> sheafHom(f, id_G, o)
+sheafHom(CoherentSheaf, SheafMap) := SheafMap => o -> (F, g) -> sheafHom(id_F, g, o)
+sheafHom(SheafMap, SheafOfRings)  := SheafMap => o -> (f, O) -> sheafHom(f, id_(O^1), o)
+sheafHom(SheafOfRings, SheafMap)  := SheafMap => o -> (O, g) -> sheafHom(id_(O^1), g, o)
+sheafHom(SheafMap, SheafMap)      := SheafMap => o -> (f, g) -> sheaf(variety f, Hom(matrix f, matrix g, o))
+
+-- TODO: does homomorphism and homomorphism' also make sense for this?
+Hom(SheafMap, CoherentSheaf) :=
+Hom(SheafMap,      SheafMap) :=
+Hom(CoherentSheaf, SheafMap) := Matrix => o -> (A, B) -> HH^0(variety A, sheafHom(A, B, o, DegreeLimit => 0))
 
 -- See [Hartshorne, Ch. III Exercise 6.1, pp. 237]
 -- TODO: these three calls could be simpler, but F^1 erases cached info of F
+-- TODO: should this be cached? Hom(Module, Module) is, but this does a lot more
+-- TODO: this should also work if e.g. one of O or O' is the structure sheaf of a subvariety
 Hom(SheafOfRings, SheafOfRings)  := Module => opts -> (O, O') -> Hom(O^1, O'^1, opts)
 Hom(SheafOfRings, CoherentSheaf) := Module => opts -> (O, G)  -> Hom(O^1, G, opts)
 Hom(CoherentSheaf, SheafOfRings)  := Module => opts -> (F, O) -> Hom(F, O^1, opts)
@@ -439,59 +549,65 @@ Hom(CoherentSheaf, CoherentSheaf) := Module => opts -> (F, G) -> (
     -- the previous method as a faster strategy.
     F' := prune F;
     G' := prune G;
-    -- TODO: add DegreeLimit => 0 for efficiency again,
-    -- but this causes inverse f to fail in some cases.
-    H := prune sheafHom(F', G', opts);
+    z := degree 1_(ring variety F);
+    H := prune sheafHom(F', G', opts, DegreeLimit => z);
     f := matrix H.cache.pruningMap;
     -- Note: we prune F and G so that f is an isomorphism of modules,
     -- otherwise there may be morphisms in H that do not correspond
     -- to a morphism between the underlying modules of F and G.
     phi := F'.cache.pruningMap;
     psi := G'.cache.pruningMap^-1;
-    B := basis(0, module H);
-    g := inverse f * B;
-    V := part(0, source B);
-    V.cache.homomorphism = h -> psi * sheaf(phi.variety, homomorphism(g * h)) * phi;
+    B := basis(z, module H);
+    g := B // f; -- inverse f * B
+    V := part(z, source B);
+    V.cache.homomorphism = h -> V.cache#(homomorphism, h) ??= (
+	psi * sheaf(phi.variety, homomorphism(g * h)) * phi);
     V.cache.formation = FunctionApplication { Hom, (F, G) };
     V.cache.Ext = (0, F, G);
     V)
 
 -- Note: homomorphism(Matrix) is defined to use V.cache.homomorphism
--- TODO: target should have Hom info cached
-homomorphism' SheafMap := o -> h -> part(0, homomorphism'(matrix h, o))
+homomorphism' SheafMap := o -> h -> map(Hom(source h, target h, o), ,
+    part(degree 1_(ring variety h), homomorphism'(matrix h, o)))
 
 -----------------------------------------------------------------------------
 -- homology
 -----------------------------------------------------------------------------
+
 homology(SheafMap, SheafMap) := CoherentSheaf => opts -> (g, f) -> (
+    if (X := variety f) =!= variety g then
+    error "expected sheaf maps on the same variety";
     -- Note: these checks prune the image of f and g only
     -- TODO: should we check matrix g == 0 to avoid pruning?
     if g == 0 then return cokernel f;
     if f == 0 then return kernel g;
-    g = lift g;
-    d := g.degree;
-    M := module source f;
-    N := module target f;
-    X := variety f;
-    if variety g =!= X then error "expected sheaf maps on the same variety";
+    if source matrix g === target matrix f then
+    return sheaf(X, homology(matrix g, matrix f, opts));
     -- Note: we use =!= to avoid pruning the sheaves
     -- we also don't verify g * f == 0 for the same reason
-    if module source g =!= N then error "expected sheaf maps to be composable";
-    -- not sure why MinimalGenerators => false was relevant in line below, so we took it out
+    if module source g =!= module target f
+    then error "expected sheaf maps to be composable";
     -- truncate matrix f to match the degree of the source of g
-    f = inducedMap(truncate(d, N, MinimalGenerators => false), M, matrix f);
-    sheaf(X, homology(matrix g, f, opts)))
+    g = lift g;
+    d := g.degree;
+    g' := matrix g;
+    -- TODO: is effCone correct here? what about the truncation?
+    -- d' := commonMinimum(-effCone X, degrees source g');
+    -- f' := truncate(d, d', matrix f, MinimalGenerators => false);
+    f' := truncate(d, matrix f, MinimalGenerators => false);
+    sheaf(X, homology(g', f', opts)))
 
 -----------------------------------------------------------------------------
--- Prune
+-- cohomology and Ext
 -----------------------------------------------------------------------------
 
 cohomology(ZZ,                    SheafMap) := Matrix => opts -> (p,    f) -> cohomology(p, variety f, f, opts)
 cohomology(ZZ, ProjectiveVariety, SheafMap) := Matrix => opts -> (p, X, f) -> (
-    -- TODO: need to base change to the base field
-    if p == 0 then part(0, matrix prune f) else (
+    z := degree 1_(ring X);
+    if p == 0 then part(z, matrix prune f) else (
 	-- pushforward F to a projective space first
-	g := flattenMorphism matrix f;
+	-- TODO: should f be pruned here?
+	g := liftMorphism matrix f;
 	A := ring g;
 	-- TODO: both n and w need to be adjusted for the multigraded case
 	n := dim A-1;
@@ -499,7 +615,8 @@ cohomology(ZZ, ProjectiveVariety, SheafMap) := Matrix => opts -> (p, X, f) -> (
 	-- using Serre duality for coherent sheaves on schemes with mild
 	-- singularities, Cohen–Macaulay schemes, not just smooth schemes.
 	-- TODO: check that X is proper (or at least finite type)
-	transpose part(0, Ext^(n-p)(g, w)))
+	-- TODO: is this better than Ext^(p+1)(OO_X/m^[b], f)?
+	transpose part(z, Ext^(n-p)(g, w)))
     )
 
 --Some questions:
@@ -519,176 +636,44 @@ Ext(ZZ, CoherentSheaf, SheafMap) := Matrix => opts -> (m, F, f) -> (
     R := ring M;
     if not isAffineRing R
     then error "expected sheaves on a variety over a field";
-    l := max(
-	l1 := min(dim N1, m),
-	l2 := min(dim N2, m));
+    L := apply({N1, N2}, N -> min(dim N, m));
     -- TODO: confirm that these length limits are correct
     S := ring presentation R;
-    P1 := resolution(flattenModule N1, LengthLimit => dim S);
-    P2 := resolution(flattenModule N2, LengthLimit => dim S);
-    p := max(
-	p1 := length P1,
-	p2 := length P2);
-    n := dim ring P1 - 1;
-    -- in the first case the spectral sequence degenerates
-    if p >= n-l then (
-	-- the "regularity" between n-l and p indices
-	a1 := max apply(n - l1 .. p1, j -> (max degrees P1_j)#0 - j);
-	a2 := max apply(n - l2 .. p2, j -> (max degrees P2_j)#0 - j);
-	r := max(a1, a2) - e - m + 1;
-	M = truncate(r, M));
+    P1 := resolution(liftModule N1, LengthLimit => dim S);
+    P2 := resolution(liftModule N2, LengthLimit => dim S);
+    r := extTruncationBound({P1, P2}, L, m);
+    if r =!= null then M = truncate(r - e, M, MinimalGenerators => false);
     part(0, Ext^m(M, matrix f, opts)))
 
--*
--- internal method for modules only
--- TODO: move this to Complexes?
-ExtLES = method(Options => {LengthLimit => null})
-ExtLES(Module, Matrix, Matrix) := ComplexMap => opts -> (M, g, f) -> (
-    F := freeResolution(M, opts);
-    longExactSequence(Hom(F, g), Hom(F, f)))
-ExtLES(Matrix, Matrix, Module) := ComplexMap => opts -> (g, f, N) -> (
-    (g', f') := horseshoeResolution(g, f, opts);
-    G := freeResolution(N, opts);
-    -- TODO: the indexing on opts.Concentration needs to be negated
-    longExactSequence(Hom(f', G), Hom(g', G)))
-*-
-
---TODO: RHom(ZZ, SheafComplex, SheafComplex)
---TODO: TorLongExactSequence
-
--- Given f: G -> H, leading to SES 0 -> ker f -> G -> im f -> 0 and F a sheaf,
--- this method returns the long exact sequence in cohomology;
--- the concentration argument will give Ext^(lo) -> ... -> Ext^(hi)
--*
-ExtLongExactSequence = method(Options => {Concentration => null})
-ExtLongExactSequence(CoherentSheaf, SheafMap)           := Matrix => opts -> (F, f) ->
-    ExtLongExactSequence(F, inducedMap(image f, source f, f), inducedMap(source f, ker f), opts)
-ExtLongExactSequence(CoherentSheaf, SheafMap, SheafMap) := Matrix => opts -> (F, f, g) -> (
-    d := dim variety F;
-    e := 0; -- this is a sum of twists bound
-    (lo, hi) := if opts.Concentration =!= null then opts.Concentration else (0, d);
-    if not instance(variety F, ProjectiveVariety)
-    then error "expected sheaves on a projective variety";
-    if target g =!= source f then error "expected target g = source f";
-    M := module F;
-    -- 0 <— N1 <— N2 < — N3 <— 0
-    N2 := module source f;
-    N1 := module target f;
-    N3 := module source g;
-    R := ring M;
-    if not isAffineRing R
-    then error "expected sheaves on a variety over a field";
-    l := max(
-	l1 := min(dim N1, max(hi, 0)),
-	l2 := min(dim N2, max(hi, 0)),
-	l3 := min(dim N3, max(hi, 0)));
-    P1 := resolution flattenModule N1;
-    P2 := resolution flattenModule N2;
-    P3 := resolution flattenModule N3;
-    p := max(
-	p1 := length P1,
-	p2 := length P2,
-	p3 := length P3);
-    n := dim ring P1 - 1;
-    -- in the first case the spectral sequence degenerates
-    if p >= n-l then (
-	-- the "regularity" between n-l and p indices
-	a1 := max apply(n - l1 .. p1, j -> (max degrees P1_j)#0 - j);
-	a2 := max apply(n - l2 .. p2, j -> (max degrees P2_j)#0 - j);
-	a3 := max apply(n - l3 .. p3, j -> (max degrees P3_j)#0 - j);
-	r := max(a1, a2, a3) - e - hi + 1;
-        --need to truncate M in a way related to invariants of ker f
-        --probably just add in l3, P3, etc., take max as above
-	M = truncate(r, M, MinimalGenerators => false));
-    -- TODO: can we truncate at the regularity of homology(f,g) instead?
-    reg := 1 + max(regularity coker matrix f, regularity ker matrix g);
-    -- TODO: verify the Base of the complex
-    -- TODO: should lo be used somewhere?
-    part_0 ExtLES(M,
-	truncate(reg,    matrix f, MinimalGenerators => false),
-	subtruncate(reg, matrix g, MinimalGenerators => false),
-	LengthLimit => hi + 1))
-
--- Given f: G -> H, leading to SES 0 -> ker f -> G -> im f -> 0 and F a sheaf,
--- this returns the connecting homomorphism Ext^i(F, im f) -> Ext^(i+1)(F, ker f)
-connectingExtMap(ZZ, CoherentSheaf, SheafMap) := Matrix => opts -> (m, F, f0) -> (
-    f := inducedMap(image f0, source f0, f0);
-    g := inducedMap(source f, ker f);
-    h := ExtLongExactSequence(F, f, g,
-	Concentration => (m, m + 1));
-    h.dd_(-3*m))
-*-
-
 -----------------------------------------------------------------------------
--- Yoneda Ext
------------------------------------------------------------------------------
-
--*
-yonedaSheafExtension = method()
-yonedaSheafExtension Matrix := Complex => f -> (
-    E := target f; -- Ext^d(F,G)
-    (d, F, G) := if (try first formation E) === Ext then last formation E
-    else error "expected target of map to be an Ext^d(F,G) module";
-    X := variety F;
-    r := E.cache.TruncateDegree;
-    M := truncate(r, module F, MinimalGenerators => false);
-    E' := Ext^d(M, module G);
-    f' := basis(0, E') * f;
-    C := yonedaExtension f';
-    complex apply(d + 1, i -> sheaf_X C.dd_(i+1)))
-*-
-
---yonedaSheafExtension' = method(Options => options Ext.argument)
---yonedaSheafExtension' Complex := Matrix => opts -> C -> ()
-
-///
-    C := freeResolution(, LengthLimit => d+1)
-    inducedMap(G, sheaf(X, C_d))
-    -- K := sheaf(X, image C.dd_d);
-    -- i := inducedMap(sheaf(X, C_(d-1)), K);
-    -- TODO: need connecting map here
-    -- c := map(E, Hom(K, G), ); -- ???
-    -- FIXME: cheating here
-    b := homomorphism f;
-    P := pushout(i, b);
-    -- TODO: add this constructor
-    i1 := map-- depends on truncate methods
-    (module P, C_0, matrix first P.cache.pushoutMaps);
-    i2 := map(P, G, matrix last P.cache.pushoutMaps);
-    p1 := map(F, P, transpose cover i1 // transpose cover (augmentationMap C)_0);
-    (p1, i2))
-///
-
------------------------------------------------------------------------------
--- Prune
+-- Map of modules of twisted global sections Γ_*(G) <- Γ_*(F)
 -----------------------------------------------------------------------------
 
 -- Consider the sequence 0 -> m^[p] -> S -> S/m^[p] -> 0 and apply Hom(-,M)
-prune SheafMap := minimalPresentation SheafMap := SheafMap => opts -> (cacheValue symbol minimalPresentation) (f -> (
-    (G, F) := (target f, source f);
+prune SheafMap := minimalPresentation SheafMap := SheafMap => opts -> f -> f.cache#(symbol minimalPresentation => opts) ??= (
+    (X, G, F) := (variety f, target f, source f);
     if f == 0 then return map(prune G, prune F, 0);
     prune G; prune F; -- these are pruned just to populate cached data
     -- F.cache.TorsionFree = M/H^0_B(M)
     g := inducedMap(G.cache.TorsionFree, truncate(f.degree, F.cache.TorsionFree, MinimalGenerators => false), matrix f);
     -- TODO: verify that f.degree is always sufficient here
-    p := max(G.cache.GlobalSectionLimit, F.cache.GlobalSectionLimit) + max(0, f.degree);
-    -- TODO: substitute with appropriate irrelevant ideal
-    Bp := module (ideal vars ring variety F)^[p];
+    p := max(G.cache.GlobalSectionLimit, F.cache.GlobalSectionLimit) + max(0, max f.degree);
+    Bp := module (irrelevantIdeal X)^[p];
     lift sheaf(f.variety, prune Hom(Bp, g)))
-    )
-
------------------------------------------------------------------------------
--- Things to move to the Core
------------------------------------------------------------------------------
 
 -----------------------------------------------------------------------------
 -- pullback and pushout and concatenation
 -----------------------------------------------------------------------------
 
+-- TODO: add test from matrix {{sheaf vars S, 0}} and matrix {{dual  sheaf vars S}, {0}}
 SheafMap |  SheafMap := SheafMap => SheafMap.concatCols = maps -> map(
-    target maps#0, directSum apply(maps, source), concatCols apply(maps, matrix))
+    tar := target maps#0;
+--    maps = apply(maps, f -> if instance(f, SheafMap) then f else f * id_tar);
+    tar, directSum apply(maps, source), concatCols apply(maps, matrix))
 SheafMap || SheafMap := SheafMap => SheafMap.concatRows = maps -> map(
-    directSum apply(maps, target), source maps#0, concatRows autotruncate maps)
+    src := source maps#0;
+--    maps = apply(maps, f -> if instance(f, SheafMap) then f else f * id_src);
+    directSum apply(maps, target), src, concatRows autotruncate maps)
 
 SheafMap.concatBlocks = maps -> SheafMap.concatRows apply(maps, SheafMap.concatCols)
 -- Note: this is (symbol matrix, SheafMap), not (matrix, SheafMap)!
@@ -728,64 +713,18 @@ trans := (C,v) -> (
 	apply(w, i -> if Ci#?i then Ci#i else error "expected an index of a component of the direct sum"))
     else try C.cache.components_w then v else error "expected an index of a component of the direct sum")
 
-CoherentSheaf _ Array := SheafMap => (F, v) -> (
+CoherentSheaf _ Array := SheafMap => (F, v) -> F.cache#(symbol _, v) ??= (
     v = trans(F,v);
     G := directSum apply(toList v, j -> F.cache.components#j);
-    map(F, G, (cover module F)_v))
+    map(F, G, (module F)_v))
 
-CoherentSheaf ^ Array := SheafMap => (F, v) -> (
+CoherentSheaf ^ Array := SheafMap => (F, v) -> F.cache#(symbol ^, v) ??= (
     v = trans(F,v);
     G := directSum apply(toList v, j -> F.cache.components#j);
-    map(G, F, (cover module F)^v))
+    map(G, F, (module F)^v))
 
------------------------------------------------------------------------------
--- Common maps and complexes of sheaves
------------------------------------------------------------------------------
-
-end--
-
--- TODO: Beilinson resolution of the diagonal for PP^n
-
-eulerSequence = method()
--- TODO: should return a complex of sheaves
-eulerSequence ProjectiveVariety := Complex => X -> (
-    -- Given a projective variety X \subset PP^n, returns the two maps
-    -- 0 <-- OO_X^1 <-- OO_X^(n+1)(-1) <-- Omega_PP^n|X <-- 0
-    complex { sheaf_X vars(S := ring X), sheaf_X inducedMap(source vars S, ker vars S) })
-
-cotangentSurjection = method()
-cotangentSurjection ProjectiveVariety := SheafMap => (cacheValue symbol cotangentSurjection) (X -> (
-    -- Given a projective variety X \subset PP^n,
-    -- returns the surjection Omega_P^n|X -> Omega_X
-    C := eulerSequence X;
-    OmegaX := cotangentSheaf(X, MinimalGenerators => false);
-    OmegaPX := C_2;
-    if gens module OmegaX != gens module OmegaPX then error "different generators";
-    p := (sheaf inducedMap(coker relations module OmegaX, ambient module OmegaX)) * inducedMap(ambient OmegaPX, OmegaPX);
-    inducedMap(image p, source p)))
-
-cotangentSequence = method();
-cotangentSequence ProjectiveVariety := Complex => X -> (
-    p := cotangentSurjection X;
-    i := inducedMap(source p, ker p);
-    complex {p, i}
-    )
-
-embeddedToAbstract = method()
-embeddedToAbstract(ProjectiveVariety) := Matrix => (cacheValue symbol embeddedToAbstract) (X -> (
-     g := dual cotangentSurjection X;
-     h := inducedMap(coker g, target g);
-     connectingExtMap(0, OO_X^1, h, LengthLimit=>2)))
-
-idealSheafSequence = method()
-idealSheafSequence ProjectiveVariety := Complex => X -> (
-    -- Given a projective variety X \subset PP^n, returns the sequence
-    -- 0 -> I_X -> OO_P -> OO_P/I_X -> 0
-    IX := idealSheaf(X);
-    i := inducedMap(ambient IX, IX);
-    p := inducedMap(coker i, ambient IX);
-    complex {p, i}
-    )
+SheafMap _ Array := SheafMap => (f,v) -> f * (source f)_v
+SheafMap ^ Array := SheafMap => (f,v) -> (target f)^v * f
 
 -----------------------------------------------------------------------------
 -- Development

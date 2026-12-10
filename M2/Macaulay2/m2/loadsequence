@@ -8,6 +8,7 @@ system.m2
 regex.m2
 threads.m2
 
+threads.m2
 profile.m2
 debugging.m2
 remember.m2
@@ -77,9 +78,10 @@ factor.m2
 integrate.m2
 minPres.m2
 monomcurve.m2
+
+local.m2
 fano.m2
 schubert.m2
-local.m2
 center.m2
 
 packages.m2

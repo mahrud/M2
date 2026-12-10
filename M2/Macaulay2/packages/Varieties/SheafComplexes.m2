@@ -1,25 +1,36 @@
 export {
     "RHom",
+    "sheafDual",
+    "ExtLongExactSequence",
+    "yonedaSheafExtension",
+--  "yonedaSheafExtension'",
+    "eulerSequence",
+    "cotangentSequence",
+    "idealSheafSequence",
+    "cotangentSurjection",
+    "embeddedToAbstract",
     }
 
 -----------------------------------------------------------------------------
 -- Local utilities
 -----------------------------------------------------------------------------
 
+-- Apply f to terms and g to differentials, preserving the degrees of complexes with zero differential.
+applyFunctor = (f, g, C) -> (
+    (lo, hi) := concentration C;
+    if C.dd == 0
+    then complex(for i from lo to hi list f(C_i), Base => lo)
+    else complex applyValues(C.dd.map, g))
+
 -- pushforward the complex to PP^n via S/I <-- S
 -- TODO: move to Complexes?
-flattenComplex = C -> C.cache#"flattenComplex" ??= (
+liftComplex = C -> C.cache#"liftComplex" ??= (
     if instance(ring C, PolynomialRing) then return C;
-    (lo, hi) := C.concentration;
-    if lo === hi
-    then complex(flattenModule C_lo, Base => lo)
-    else complex applyValues(C.dd.map, flattenMorphism))
+    applyFunctor(liftModule, liftMorphism, C))
 
 clearHom = (M, N) -> (
     H := youngest(M.cache.cache, N.cache.cache);
     apply(keys H, k -> remove(H, k)))
-
-freeResolution' = X -> freeResolution(X, LengthLimit => 3)
 
 -----------------------------------------------------------------------------
 -- Basic constructors for complexes of sheaves
@@ -29,7 +40,9 @@ freeResolution' = X -> freeResolution(X, LengthLimit => 3)
 importFrom_Complexes { "isMorphism", "isAbelianCategory" }
 isMorphism SheafMap := isAbelianCategory CoherentSheaf := x -> true
 
-complex CoherentSheaf := Complex => lookup(complex, Module)
+-- TODO: simplify this, and also cache complex(SheafOfRings)
+complex CoherentSheaf := Complex => { Base => 0 } >> opts -> F -> (
+    F.cache.Complex ??= (lookup(complex, Module))(F))[-opts.Base]
 
 -----------------------------------------------------------------------------
 -- Basic operations between sheaves, complexes, etc.
@@ -37,10 +50,7 @@ complex CoherentSheaf := Complex => lookup(complex, Module)
 
 tensor(CoherentSheaf, Complex) := Complex => {} >> opts -> (F, C) -> (
     if not isSheafComplex C then error "expected to tensor with a complex of sheaves";
-    (lo, hi) := concentration C;
-    if lo === hi
-    then complex(tensor(F, C_lo, opts), Base => lo)
-    else complex applyValues(C.dd.map, f -> tensor(id_F, f, opts)))
+    applyFunctor(M -> tensor(F, M, opts), f -> tensor(id_F, f, opts), C))
 
 tensor(Complex, CoherentSheaf) := Complex => {} >> opts -> (C, F) -> tensor(F, C, opts)
 
@@ -54,48 +64,77 @@ Complex ** CoherentSheaf := Complex => {} >> opts -> (C, F) -> tensor(C, F, opts
 isSheafComplex = C -> instance(C_(C.concentration#0), CoherentSheaf)
 variety Complex := C -> variety C_(C.concentration#0)
 
-sheaf Complex := Complex => C -> C.cache.sheaf ??= (
+sheaf Complex := Complex^~ := Complex =>  C  -> sheaf(variety ring C, C)
+sheaf(Variety, Complex) := Complex => (X, C) -> C.cache.sheaf ??= (
     if isSheafComplex C then return C;
-    (lo, hi) := C.concentration;
-    if lo === hi then return complex(sheaf C_lo, Base => lo);
-    D := complex applyValues(C.dd.map, sheaf);
+    D := applyFunctor(sheaf_X, sheaf_X, C);
     D.cache.module = C;
     D)
 
-sheaf ComplexMap := ComplexMap => phi -> phi.cache.sheaf ??= (
-    S := source phi;
-    T := target phi;
-    if isSheafComplex S and isSheafComplex T then return phi;
-    sphi := map(sheaf T, sheaf S, applyValues(phi.map, sheaf));
+sheaf ComplexMap := ComplexMap^~ := ComplexMap => phi -> sheaf(variety ring phi, phi)
+sheaf(Variety, ComplexMap) := ComplexMap => (X, phi) -> phi.cache.sheaf ??= (
+    if isSheafComplex(src := source phi)
+    or isSheafComplex(tar := target phi) then return phi;
+    sphi := map(sheaf_X tar, sheaf_X src, applyValues(phi.map, sheaf_X));
     sphi.cache.module = phi;
     sphi)
+
+importFrom_Truncations { "inducedTruncationMap" }
+
+maxTruncationDegree = D -> commonMinimum(-effCone variety ring D,
+    nonnull values applyValues(D.dd.map, f -> if not zero f then f.degree))
 
 module Complex := Complex => D -> D.cache.module ??= (
     if not isSheafComplex D then return D;
     (lo, hi) := D.concentration;
-    if lo === hi then return complex(module D_lo, Base => lo);
-    maxTruncDeg := max apply(values D.dd.map, f -> f.degree);
-    C := complex applyValues(D.dd.map, f -> truncate(maxTruncDeg, f.map));
+    C := if D.dd == 0
+    then complex(for i from lo to hi list module D_i, Base => lo)
+    -- this is the simplest way to truncate the whole complex:
+    -- else complex applyValues(D.dd.map, f -> truncate(deg, f.map))
+    else (
+	if debugLevel > 0 then printerr("truncating complex with ", toString(hi - lo + 1), " terms");
+	-- if two consecutive maps already compose, then we don't truncate
+	isSheafifiedMap := i -> source dd^D_i.map === target dd^D_(i+1).map;
+	-- this construction requires ~half as many truncations
+	-- and in some cases calling inducedMap is necessary anyway
+	f := if isSheafifiedMap lo then dd^D_lo.map else (
+	-- TODO: should this be subtruncate? something in Hom failed before
+	    g := lift dd^D_lo; truncate(, g.degree, matrix g, MinimalGenerators => false));
+	complex hashTable for i from lo+1 to hi list
+	    i => if isSheafifiedMap i then dd^D_i.map else (
+		g = lift dd^D_i; f = inducedTruncationMap(source f,
+		    truncate(g.degree, source matrix g,
+			MinimalGenerators => false), matrix g))
+	);
+    assert isWellDefined C;
     C.cache.sheaf = D;
     C)
 
 module ComplexMap := ComplexMap => phi -> phi.cache.module ??= (
-    S := source phi;
-    T := target phi;
-    if not isSheafComplex S or not isSheafComplex T then return phi;
-    maxTruncDeg := max ( apply(values S.dd.map, f -> f.degree) | apply(values T.dd.map, f -> f.degree) );
-    sphi := map(truncate(maxTruncDeg,module T), truncate(maxTruncDeg,module S), applyValues(phi.map, i -> truncate(maxTruncDeg, matrix i)));
+    if not isSheafComplex(src := source phi)
+    or not isSheafComplex(tar := target phi) then return phi;
+    -- TODO: in multigraded case, need to be more careful
+    deg := max(maxTruncationDegree src, maxTruncationDegree tar);
+    sphi := map(
+	truncate(deg, module tar, MinimalGenerators => false),
+	truncate(deg, module src, MinimalGenerators => false),
+	applyValues(phi.map, f ->
+	    truncate(deg, matrix f, MinimalGenerators => false)));
     sphi.cache.sheaf = phi;
     sphi)
 
--- TODO: move to Complexes
-freeResolution Complex := Complex => opts -> C -> resolution(C, opts)
+Complex(ZZ) := Complex List := Complex Sequence := Complex => (C, a) ->
+    applyFunctor(M -> M(a), f -> f(a), C)
 
-sheafRes = method(Options => options freeResolution)
-sheafRes Complex       :=
-sheafRes CoherentSheaf := Complex => opts -> F -> sheaf freeResolution'(module F, opts)
+isFree Complex := Boolean => C -> all(values C.module,
+    -- TODO: in the sheafy case, should we check the differentials, too?
+    if isSheafComplex C then isFreeModule @@ module else isFreeModule)
 
-Complex(ZZ) := Complex(Sequence) := Complex => (C, a) -> complex applyValues(C.dd.map, f -> f(a))
+-- FIXME
+minimize' = lookup(minimize, Complex)
+minimize Complex := C -> if isSheafComplex C then sheaf(variety ring C, minimize' module C) else minimize' C
+
+-----------------------------------------------------------------------------
 
 sheafHom(Complex, Complex) := Complex => opts -> (C,D) -> (
     -- signs here are based from Christensen and Foxby
@@ -108,13 +147,10 @@ sheafHom(Complex, Complex) := Complex => opts -> (C,D) -> (
     modules := hashTable for i from loD-hiC to hiD-loC list i => (
         directSum for j from loC to hiC list {j,j+i} => sheafHom(C_j, D_(j+i), opts)
         );
-    if loC === hiC and loD === hiD then (
-        result := complex(modules#(loD-hiC), Base => loD-loC);
-        result.cache.homomorphism = (C,D); -- source first, then target        
-        Y.cache#(sheafHom,C,D) = result;
-        return result;
-        );
-    maps := hashTable for i from loD-hiC+1 to hiD-loC list i => (
+    Y.cache#(sheafHom, C, D) =
+    result := if loC === hiC and loD === hiD
+    then complex(modules#(loD-hiC), Base => loD-loC)
+    else complex hashTable for i from loD-hiC+1 to hiD-loC list i => (
         map(modules#(i-1),
             modules#i,
             matrix table(
@@ -128,26 +164,412 @@ sheafHom(Complex, Complex) := Complex => opts -> (C,D) -> (
                         else if k-j === { -1,0 } then sheafHom(dd^C_(j#0), D_(k#1), opts)
                         else 0);
 		    m))));
-    -- TODO: switch to complex applyValues
-    result = complex maps;
     result.cache.homomorphism = (C,D); -- source first, then target
-    Y.cache#(sheafHom,C,D) = result;
-    result
-    )
-
-
+    result)
 
 sheafHom(CoherentSheaf, Complex) := Complex => opts -> (M,C) -> sheafHom(complex M, C, opts)
 sheafHom(Complex, CoherentSheaf) := Complex => opts -> (C,M) -> sheafHom(C, complex M, opts)
 sheafHom(Complex, SheafOfRings) := Complex => opts -> (C,R) -> sheafHom(C, complex R, opts)
 sheafHom(SheafOfRings, Complex) := Complex => opts -> (R,C) -> sheafHom(complex R, C, opts)
+-- TODO: need sheafHom(ComplexMap, ComplexMap) to define:
+-- sheafHom(ComplexMap, Complex) := ComplexMap => opts -> (f, D) -> sheafHom(f, id_D, opts)
+-- sheafHom(Complex, ComplexMap) := ComplexMap => opts -> (C, g) -> sheafHom(id_C, g, opts)
 
 sheafDual = method()
 sheafDual Complex := Complex => C -> sheafHom(C, ring C)
 
+-- see Complexes/ChainComplexMap.m2
+extend(Complex, Complex, SheafMap) := ComplexMap =>
+    lookup(extend, Complex, Complex, Matrix)
+extend(Complex, Complex, SheafMap, Sequence) := ComplexMap =>
+    lookup(extend, Complex, Complex, Matrix, Sequence)
+
+-----------------------------------------------------------------------------
+-- Long Exact Sequences and Connecting Homomorphisms
+-----------------------------------------------------------------------------
+
+-- internal method for modules only
+-- TODO: move this to Complexes?
+ExtLES = method(Options => {LengthLimit => null})
+ExtLES(Module, Matrix, Matrix) := ComplexMap => opts -> (M, g, f) -> (
+    F := freeResolution(M, opts);
+    longExactSequence(Hom(F, g), Hom(F, f)))
+ExtLES(Matrix, Matrix, Module) := ComplexMap => opts -> (g, f, N) -> (
+    (g', f') := horseshoeResolution(g, f, opts);
+    G := freeResolution(N, opts);
+    -- TODO: the indexing on opts.Concentration needs to be negated
+    longExactSequence(Hom(f', G), Hom(g', G)))
+
+--TODO: RHom(ZZ, SheafComplex, SheafComplex)
+--TODO: TorLongExactSequence
+
+-- Given f: G -> H, leading to SES 0 -> ker f -> G -> im f -> 0 and F a sheaf,
+-- this method returns the long exact sequence in cohomology;
+-- the concentration argument will give Ext^(lo) -> ... -> Ext^(hi)
+ExtLongExactSequence = method(Options => {Concentration => null})
+ExtLongExactSequence(CoherentSheaf, SheafMap)           := Matrix => opts -> (F, f) ->
+    ExtLongExactSequence(F, inducedMap(image f, source f, f), inducedMap(source f, ker f), opts)
+ExtLongExactSequence(CoherentSheaf, SheafMap, SheafMap) := Matrix => opts -> (F, f, g) -> (
+    d := dim variety F;
+    e := 0; -- this is a sum of twists bound
+    (lo, hi) := if opts.Concentration =!= null then opts.Concentration else (0, d);
+    if not instance(variety F, ProjectiveVariety)
+    then error "expected sheaves on a projective variety";
+    if target g =!= source f then error "expected target g = source f";
+    M := module F;
+    -- 0 <— N1 <— N2 < — N3 <— 0
+    N2 := module source f;
+    N1 := module target f;
+    N3 := module source g;
+    if not isAffineRing ring M
+    then error "expected sheaves on a variety over a field";
+    L := apply({N1, N2, N3}, N -> min(dim N, max(hi, 0)));
+    P1 := resolution liftModule N1;
+    P2 := resolution liftModule N2;
+    P3 := resolution liftModule N3;
+    -- The bound includes N3 = ker f so that the same truncation works for the exact sequence.
+    r := extTruncationBound({P1, P2, P3}, L, hi);
+    if r =!= null then M = truncate(r - e, M, MinimalGenerators => false);
+    -- TODO: can we truncate at the regularity of homology(f,g) instead?
+    reg := 1 + max(regularity coker matrix f, regularity ker matrix g);
+    -- TODO: verify the Base of the complex
+    -- TODO: should lo be used somewhere?
+    -- both maps have to be truncated on the target as well as the source:
+    -- longExactSequence needs target g = source f, and subtruncate would leave
+    -- g's target untruncated while f's source is truncated.
+    part_0 ExtLES(M,
+	truncate(reg, matrix f, MinimalGenerators => false),
+	truncate(reg, matrix g, MinimalGenerators => false),
+	LengthLimit => hi + 1))
+
+-- Given f: G -> H, leading to SES 0 -> ker f -> G -> im f -> 0 and F a sheaf,
+-- this returns the connecting homomorphism Ext^i(F, im f) -> Ext^(i+1)(F, ker f)
+connectingExtMap(ZZ, CoherentSheaf, SheafMap) := Matrix => opts -> (m, F, f0) -> (
+    f := inducedMap(image f0, source f0, f0);
+    g := inducedMap(source f, ker f);
+    h := ExtLongExactSequence(F, f, g,
+	Concentration => (m, m + 1));
+    h.dd_(-3*m))
+
+-----------------------------------------------------------------------------
+-- Yoneda Ext
+-----------------------------------------------------------------------------
+
+yonedaSheafExtension = method()
+yonedaSheafExtension Vector := Complex => v -> yonedaSheafExtension matrix {v}
+yonedaSheafExtension Matrix := Complex => f -> (
+    E := target f; -- Ext^d(F,G)
+    if E.cache#?(symbol yonedaSheafExtension, f) then
+    return E.cache#(symbol yonedaSheafExtension, f);
+    (d, F, G) := if (try first formation E) === Ext then last formation E
+    else error "expected target of map to be an Ext^d(F,G) module";
+    B := E.cache.ExtensionBasis;
+    -- The twisted global Ext calculation may return a module without a module-level Yoneda representative.
+    if not (target B).cache.?Ext then (
+        M := truncate(E.cache.TruncateDegree, module F, MinimalGenerators => false);
+        B = basis(degree 1_(ring M), Ext^d(M, module G)));
+    E.cache#(symbol yonedaSheafExtension, f) = sheaf(variety F, yonedaExtension(B * f)))
+
+--yonedaSheafExtension' = method(Options => options Ext.argument)
+--yonedaSheafExtension' Complex := Matrix => opts -> C -> ()
+
+///
+    C := freeResolution(, LengthLimit => d+1)
+    inducedMap(G, sheaf(X, C_d))
+    -- K := sheaf(X, image C.dd_d);
+    -- i := inducedMap(sheaf(X, C_(d-1)), K);
+    -- TODO: need connecting map here
+    -- c := map(E, Hom(K, G), ); -- ???
+    -- FIXME: cheating here
+    b := homomorphism f;
+    P := pushout(i, b);
+    -- TODO: add this constructor
+    i1 := map-- depends on truncate methods
+    (module P, C_0, matrix first P.cache.pushoutMaps);
+    i2 := map(P, G, matrix last P.cache.pushoutMaps);
+    p1 := map(F, P, transpose cover i1 // transpose cover (augmentationMap C)_0);
+    (p1, i2))
+///
+
+-----------------------------------------------------------------------------
+-- Prune
+-----------------------------------------------------------------------------
+
+-----------------------------------------------------------------------------
+-- hh: Cohomology with coefficients in a complex of coherent sheaves
+-----------------------------------------------------------------------------
+
+-- constructors; basic methods and printing are shared with sheaves
+Complex(*) := SumOfTwists => C -> C(>=-infinity)
+Complex LowerBound := SumOfTwists => (C, b) -> new SumOfTwists from {C, b}
+
+-- Let M be the complex of graded S-modules representing C on Proj S,
+-- where S is a positively graded polynomial ring in n variables.
+-- Return the four modules (H, I, E, J) in the local-duality formula
+--   hilb(HH^i(X, M~(*))) = hilb(H) - inv(hilb(I)) + inv(hilb(E)) - inv(hilb(J)),
+-- where inv sends T to T^(-1), and
+--   H = HH^i(M),
+--   I = image(Ext^(n-i)(tau^{>=i}M, w) -> Ext^(n-i)(M, w)),
+--   E = Ext^(n-i-1)(M, w),
+--   J = image(Ext^(n-i-1)(tau^{>=i+1}M, w) -> Ext^(n-i-1)(M, w)).
+-- The canonical truncations tau^{>=j} retain homological degrees <= -j
+-- yield canonical maps M -> tau^{>=j} M
+hypercohomologyModules = (i, C) -> (
+    M := liftComplex module C;
+    S := assertWeightedZZGraded ring M;
+    n := numgens S; -- X has dimension n-1.
+    -- Fix the dualizing module w so that Ext computations with it can be reused.
+    w := S.cache.Dualizing ??= S^{-sum degrees S}; -- n+sigma in Symonds's notation
+    -- f0 and f1 are the maps to truncations at cohomological degrees i and i+1.
+    f0 := inducedMap(canonicalTruncation(M, -infinity, -i), M);
+    f1 := inducedMap(canonicalTruncation(M, -infinity, -i-1), M);
+    -- e, e0, e1 are augmentations of free resolutions of M and its two truncations.
+    e  := resolutionMap M;
+    e0 := resolutionMap target f0;
+    e1 := resolutionMap target f1;
+    -- g0 and g1 lift f0 and f1 to the free resolutions.
+    g0 := liftMapAlongQuasiIsomorphism(f0 * e, e0);
+    g1 := liftMapAlongQuasiIsomorphism(f1 * e, e1);
+    (
+        H := HH^i(M),
+        I := image HH^(n-i)(Hom(g0, w)),
+        E := HH^(n-i-1)(Hom(source e, w)),
+        J := image HH^(n-i-1)(Hom(g1, w))
+        )
+    )
+
+-- This function hh^i(C) computes coherent sheaf cohomology with coefficients in a complex of sheaves
+-- (sometimes called "hypercohomology") on a closed subspace of a projective space,
+-- or more generally in a weighted projective space.
+-- If you want to compute cohomology with many twists, the functions hh^i(C,b1,b2) or hh^i(C(*))
+-- should be faster than running this program repeatedly.
+--
+-- The input complex can also be a complex of graded R-modules,
+-- in which case it is interpreted as the associated complex of coherent sheaves.
+--
+-- This function computes only the dimension of the cohomology, not the cohomology as a vector space.
+-- The algorithm uses local duality. The input complex can also be a complex of graded R-modules,
+-- in which case it is interpreted as the associated complex of coherent sheaves.
+--
+-- The distinction between a WPS as a stack X and its associated coarse moduli space, f: X -> V, does not matter
+-- for computing cohomology. Twists are interpreted by tensoring with the line bundles O(a) on the stack.
+--
+hh(ZZ, Complex) := ZZ => opts -> (cohodeg, C) -> (
+    if opts.Degree != 0 then C = C(opts.Degree);
+    (H, I, E, J) := hypercohomologyModules(cohodeg, C);
+    hilbertFunction(0, H) - hilbertFunction(0, I) + hilbertFunction(0, E) - hilbertFunction(0, J))
+
+
+-- This function hh^i(C,b1,b2) computes the cohomology of a closed subspace of a weighted projective space
+-- with coefficients in a complex of sheaves (sometimes called "hypercohomology"),
+-- with all twists in an interval [b1,b2]. The base ring should be a field.
+--
+-- The input complex can also be a complex of graded R-modules,
+-- in which case it is interpreted as the associated complex of coherent sheaves.
+--
+-- This function computes only the Hilbert series of the cohomology, not the cohomology as a module.
+-- The algorithm, using local duality, is the same as that used for hh^i(C) and hh^i(C(*)).
+--
+-- The distinction between a WPS as a stack X and its associated coarse moduli space, f: X -> V, does not matter
+-- for computing cohomology. Twists are interpreted by tensoring with the line bundles O(a) on the stack.
+--
+hh(ZZ, Complex, ZZ, ZZ) := RingElement => opts -> (cohodeg, C, b1, b2) -> (
+    if opts.Degree != 0 then C = C(opts.Degree);
+    if not instance(b1, ZZ) or not instance(b2, ZZ) or b1>b2 then (
+	error "the input should be in the form hh^i(C,b1,b2), with C a complex of sheaves and b1 <= b2 integers");
+    (H, I, E, J) := hypercohomologyModules(cohodeg, C);
+    rightpart := hilbertSeries(H, Order => b2+1); -- The Hilbert series in degrees <= b2.
+    leftpart := invertvar(-hilbertSeries(I, Order => -b1+1)
+        + hilbertSeries(E, Order => -b1+1) - hilbertSeries(J, Order => -b1+1));
+    -- The output is the sum of the Laurent polynomials rightpart and leftpart in T, restricted to exponents in [b1, b2].
+    part(b1, b2, rightpart + leftpart))
+
+
+-- This function (usually called as hh^i(C(*)))
+-- computes the cohomology of a closed subspace of a weighted projective space with coefficients
+-- in a complex of sheaves (sometimes called "hypercohomology"), with all twists. For the input hh^i(C(>=b)),
+-- the number b is ignored. The base ring should be a field.
+-- See cohomologySeries for the output and its cached support bounds.
+--
+-- The input complex can also be a complex of graded R-modules,
+-- in which case it is interpreted as the associated complex of coherent sheaves.
+--
+-- This program computes only the Hilbert series of the cohomology, not the cohomology as a module.
+-- The algorithm, using local duality, is the same as that used for hh^i(C) and hh^i(C,b1,b2),
+-- and slightly different from that used for the module HH^i(C(>=b)). It should be faster, in most cases.
+--
+-- The distinction between a WPS as a stack X and its associated coarse moduli space, f: X -> V, does not matter
+-- for computing cohomology. Twists are interpreted by tensoring with the line bundles O(a) on the stack.
+--
+hh(ZZ, Complex, LowerBound) := HashTable => opts -> (cohodeg, C, b) -> (
+    -- Compute H^cohodeg(X,C(a)) for all integers a, as a sum of two Laurent series,
+    -- where C is a complex of sheaves on a closed subspace of a weighted projective space.
+    -- The lower bound b is ignored.
+    if opts.Degree != 0 then C = C(opts.Degree);
+    -- Let's not cache whether C was defined as a twist.
+    (H, I, E, J) := hypercohomologyModules(cohodeg, C);
+    S := ring H;
+    hft := heft S;
+    A := degreesRing S; -- This is a ring of the form "ZZ[T]" (meaning Z[T,T^(-1)]).
+    T := A_0; -- This is the variable in the ring A.
+    B := inverseDegreesRing A;
+    U := B_0;
+    -- Thus B is a ring of the form "ZZ[U]" (meaning Z[U,U^(-1)]). We think of U as meaning T^(-1).
+    rightpart := hilbertSeries H;
+    denom := denominator hilbertSeries S;
+    leftpart := substitute(Divide{-poincare I + poincare E - poincare J, denom}, T => U);
+    -- The local-duality formula gives the sum of rightpart as a series in T
+    -- and leftpart as a series in U = T^(-1). Cancel within each series before
+    -- determining the bounds and separating the two contributions.
+    cohomologySeries(rightpart, leftpart, hft))
+
+
+-- extOptions = new OptionTable from {
+--     Degree => 0
+--     }
+
+-- -- Modeled on hh, defined as a ScriptedFunctor in Functors.m2.
+-- ext = new ScriptedFunctor from {
+--     superscript => i -> new ScriptedFunctor from {
+-- 	-- ext^i(C, D), ext^i(C, D(*)), and so on
+-- 	argument => extOptions >> opts -> X -> applyMethodWithOpts''(ext, functorArgs(i, X), opts)
+-- 	},
+--     argument => extOptions >> opts -> X -> applyMethodWithOpts''(ext, X, opts)
+--     }
+
+-- This function ext^i(C,D) computes the dimension of Ext^i_X(C,D).
+-- Here X is a closed subspace of a projective space, or more generally of a weighted projective space.
+-- Also, C and D are complexes of sheaves on X. The base ring should be a field.
+-- If X is a subspace of a weighted projective space, it is viewed as an algebraic stack when that makes a difference.
+-- The algorithm uses local duality. 
+--
+-- If you want to compute Ext with many twists, the functions ext^i(C,D,b1,b2) or ext^i(C,D(*))
+-- may be convenient.
+--
+-- The input complexes can also be complexes of graded R-modules,
+-- in which case they are interpreted as the associated complexes of coherent sheaves.
+--
+-- ext(ZZ, Complex, Complex) := Sequence => opts -> (cohodeg, C, D) -> (
+--     M := module C;
+--     N := module D;
+--     R := ring M;
+--     if ring N =!= R then error "for Ext, the two complexes should be defined on the same space";
+--     lengthlimit := cohodeg+1+(max N)-(min M);
+--     -- We need a free resolution of the complex M over R out to this length.
+--     if lengthlimit <= 0 then 0 -- In this case, inspecting the proof shows that the output is zero.
+--     else (
+-- 	Mres := freeResolution(M, LengthLimit => lengthlimit);
+-- 	hh^cohodeg(Hom(Mres,N))))
+
+-*
+-- This function (usually called as ext^i(C,D,b1,b2)) computes the dimension of Ext^i_X(C,D(a)) for all integers a
+-- in an interval [b1,b2]. Here X is a closed subspace of a projective space,
+-- or more generally of a weighted projective space.
+-- Also, C and D are complexes of sheaves on X. In some cases, you might prefer ext^i(C,D(*)),
+-- which computes Ext with all twists. The base ring should be a field.
+-- If X is a subspace of a weighted projective space, it is viewed as an algebraic stack when that makes a difference.
+-- In particular, twists are interpreted by tensoring with the line bundles O(a) on the stack.
+-- The algorithm uses local duality.
+--
+-- The input complexes can also be complexes of graded R-modules,
+-- in which case they are interpreted as the associated complexes of coherent sheaves.
+--
+ext(ZZ, Complex, Complex, ZZ, ZZ) := Sequence => opts -> (cohodeg, C, D, b1, b2) -> (
+    M := module C;
+    N := module D;
+    R := ring M;
+    if ring N =!= R then error "for Ext, the two complexes should be defined on the same space";
+    lengthlimit := cohodeg+1+(max N)-(min M);
+    -- We need a free resolution of the complex M over R out to this length.
+    if lengthlimit <= 0 then 0 -- In this case, inspecting the proof shows that the output is zero.
+    else (
+	Mres := freeResolution(M, LengthLimit => lengthlimit);
+	hh^cohodeg(Hom(Mres,N),b1,b2)))
+*-
+
+-- This function (usually called as ext^i(C,D(*))) computes the dimension of Ext^i_X(C,D(a)) for all integers a.
+-- Here X is a closed subspace of a projective space, or more generally of a weighted projective space.
+-- Also, C and D are complexes of sheaves on X. For the input ext^i(C,D(>=b)),
+-- the number b is ignored, as the output explains. The base ring should be a field.
+-- If X is a subspace of a weighted projective space, it is viewed as an algebraic stack when that makes a difference.
+-- In particular, twists are interpreted by tensoring with the line bundles O(a) on the stack.
+-- The algorithm uses local duality.
+--
+-- The output is a sequence listing the infimum of weights a such that Ext^i_X(C,D(a)) is not zero
+-- (possibly -infinity or, if Ext^i is zero in all weights, infinity), the supremum of such weights,
+-- a rational function in T, and a rational function in U = T^{-1}, such that the sum of these two functions
+-- as Laurent series is sum_a ext^i_X(C, D(a)) T^a (the sum over all integers a).
+-- (The two functions do not overlap, as formal series in T.)
+--
+-- The input complexes can also be complexes of graded R-modules,
+-- in which case they are interpreted as the associated complexes of coherent sheaves.
+--
+-- This function should be faster than computing the module Ext^i_X(C,D(>=b)), in most cases.
+--
+-- ext(ZZ, Complex, SumOfTwists) := Sequence => opts -> (cohodeg, C, sumoftwists) -> (
+--     -- Compute Ext^cohodeg_X(C,D(a)) for all integers a, as a sum of two Laurent series,
+--     -- where C and D are complexes of sheaves on a closed subspace X of a weighted projective space.
+--     D := sumoftwists#0; -- For an input of the form ext^i(C,D(>=b)), the number b is ignored.
+--     M := module C;
+--     N := module D;
+--     R := ring M;
+--     if ring N =!= R then error "for Ext, the two complexes should be defined on the same space";
+--     lengthlimit := cohodeg+1+(max N)-(min M);
+--     -- We need a free resolution of the complex M over R out to this length.
+--     if lengthlimit <= 0 then ( -- In this case, inspecting the proof shows that the output is zero.
+-- 	bottomdeg := infinity;
+-- 	topdeg := -infinity;
+-- 	positiveseries := 0;
+-- 	negativeseries := 0)
+--     else (
+-- 	Mres := freeResolution(M, LengthLimit => lengthlimit);
+-- 	output := hh^cohodeg((Hom(Mres,N))(*), opts);
+-- 	bottomdeg = output_1;
+-- 	topdeg = output_3;
+-- 	positiveseries = output_5;
+-- 	negativeseries = output_7);
+--     ("The following is correct in all degrees. Bottom degree:", bottomdeg, "top degree:", topdeg, "Ext as a series in T:",
+-- 	positiveseries, "plus Ext as a series in U = T^(-1):", negativeseries))
+
 -----------------------------------------------------------------------------
 -- RHom and Ext
 -----------------------------------------------------------------------------
+
+-- For M and N over the ambient polynomial ring, truncate M at the degree
+-- used to compute RHom(M~, N~) in twists >= d, or Ext^m(M~, N~) when d = 0.
+-- Use m = infinity for RHom; for Ext^m, cap the homology dimensions at m.
+truncateForRHom = (M, N, d, m) -> (
+    H := prune HH N;
+    (lo, hi) := concentration H;
+    L := for i from lo to hi list min(dim H_i, m);
+    F:= for i from lo to hi list resolution H_i;
+    -- TODO: double check that length of a resolution doesn't prune it!
+    P := apply(F, length);
+    l := max L;
+    n := numgens ring M - 1; -- dimension of the ambient projective space
+    -- F_i resolves H_(lo+i); L_i = min(dim H_(lo+i), m), and P_i is the resolution length.
+    -- The bound uses the maximum of deg(generator of (F_i)_j) - j over the terms with n - L_i <= j <= P_i.
+    if max P >= n - l then (
+        a := max for i from 0 to #F-1 list
+            max apply(n - L_i .. P_i, j -> max apply(degrees (F_i)_j, d -> d - {j}));
+        if a === -infinity then M else (
+            r := a - {l} - {d} + {1};
+            truncate(r, M)))
+    else M)
+
+-- Module complexes representing C and D on the same projective space.
+-- Restrict to polynomial coordinate rings: ambient Ext need not equal intrinsic Ext.
+modulesForRHom = (C, D) -> (
+    if not instance(variety C, ProjectiveVariety)
+    then error "expected sheaves on a projective variety";
+    assertSameVariety(C, D);
+    if not instance(ring module C, PolynomialRing) then
+        error "RHom: intrinsic Ext over quotient coordinate rings is not implemented";
+    M := liftComplex module C;
+    N := liftComplex module D;
+    if not isAffineRing ring M
+    then error "expected sheaves on a variety over a field";
+    (M, N))
 
 -- TODO: turn this into a functor
 RHom = method()
@@ -155,25 +577,8 @@ RHom(CoherentSheaf, CoherentSheaf) :=
 RHom(CoherentSheaf, Complex) :=
 RHom(Complex, CoherentSheaf) := Complex => (C, D) -> RHom(complex C, complex D)
 RHom(Complex,       Complex) := Complex => (C, D) -> (
-    if not instance(variety C, ProjectiveVariety)
-    then error "expected sheaves on a projective variety";
-    M := flattenComplex module C;
-    N := flattenComplex module D;
-    R := ring M;
-    if not isAffineRing R
-    then error "expected sheaves on a variety over a field";
-    H := prune HH N;
-    (loH, hiH) := concentration H;
-    L := for i from loH to hiH list dim H_i;
-    l := max L;
-    Resns := for i from loH to hiH list resolution flattenModule H_i;
-    P := for i in Resns list length i;
-    p := max P;
-    n := dim ring (H_loH) - 1;
-    if p >= n - l then (
-	a := max for i from 0 to length(Resns)-1 list max apply(n - L_i .. P_i, j-> (max degrees (Resns_i)_j)#0 - j);
-	r := a - l + 1;
-	M = truncate(r, M));
+    (M, N) := modulesForRHom(C, D);
+    M = truncateForRHom(M, N, 0, infinity);
     part(0, Hom(res M, N, DegreeLimit => 0))
     )
 
@@ -182,58 +587,177 @@ RHom(CoherentSheaf, CoherentSheaf, ZZ) :=
 RHom(CoherentSheaf, Complex,       ZZ) :=
 RHom(Complex, CoherentSheaf, ZZ) := Complex => (C, D, d) -> RHom(complex C, complex D, d)
 RHom(Complex, Complex,       ZZ) := Complex => (C, D, d) -> (
-    if not instance(variety C, ProjectiveVariety)
-    then error "expected sheaves on a projective variety";
-    M := flattenComplex module C;
-    N := flattenComplex module D;
-    R := ring M;
-    if not isAffineRing R
-    then error "expected sheaves on a variety over a field";
-    H := prune HH N;
-    (loH, hiH) := concentration H;
-    L := for i from loH to hiH list dim H_i;
-    l := max L;
-    Resns := for i from loH to hiH list resolution flattenModule H_i;
-    P := for i in Resns list length i;
-    p := max P;
-    n := dim ring (H_loH) - 1;
-    if p >= n - l then (
-	a := max for i from 0 to length(Resns)-1 list max apply(n - L_i .. P_i, j-> (max degrees (Resns_i)_j)#0 - j);
-	r := a - l - d + 1;
-	M = truncate(r, M));
+    (M, N) := modulesForRHom(C, D);
+    M = truncateForRHom(M, N, d, infinity);
     truncate(d, Hom(res M, N))
     )
 
 Ext(ZZ, SheafOfRings,  Complex) := Complex => opts -> (m, O, D) -> Ext(m, O^1, D, opts)
 Ext(ZZ, CoherentSheaf, Complex) := Complex => opts -> (m, C, D) -> (
-    if not instance(variety C, ProjectiveVariety)
-    then error "expected sheaves on a projective variety";
-    M := flattenModule module C;
-    N := flattenComplex module D;
+    --if not instance(variety C, ProjectiveVariety)
+    --then error "expected sheaves on a projective variety";
+    M := liftModule module C;
+    N := liftComplex module D;
     R := ring M;
+    z := degree 1_R;
     if not isAffineRing R
     then error "expected sheaves on a variety over a field";
-    H := prune HH N;
-    (loH, hiH) := concentration H;
-    L := for i from loH to hiH list min(dim H_i,m);
-    l := max L;
-    Resns := for i from loH to hiH list resolution flattenModule H_i;
-    P := for i in Resns list length i;
-    p := max P;
-    n := dim ring (H_loH) - 1;
-    if p >= n - l then (
-	a := max for i from 0 to length(Resns)-1 list max apply(n - L_i .. P_i, j-> (max degrees (Resns_i)_j)#0 - j);
-	r := a - l + 1;
-	M = truncate(r, M));
-    complex applyValues(D.dd.map, f -> part(0, Ext^m(M, matrix f, opts))))
+    M = truncateForRHom(M, N, 0, m);
+    applyFunctor(F -> part(z, Ext^m(M, module F, opts)),
+        f -> part(z, Ext^m(M, matrix f, opts)), D))
+
+-- The following would be faster than the current function. It is omitted for now, because
+-- it is not obviously functorial. But it could be combined with functorial constructions,
+-- by choosing a basis for HH^p(X, C) in a fixed way when needed.
+--cohomology(ZZ, ProjectiveVariety, Complex) := Complex => opts -> (p, X, C) -> (
+--    checkVariety(X, C);    
+--    C.cache.cohomology   ??= new MutableHashTable;
+--    k := coefficientRing ring variety C;
+--    C.cache.cohomology#p ??= k^(hh^p(C))) -- Ext^p(sheaf X, C, opts)
 
 cohomology(ZZ, ProjectiveVariety, Complex) := Complex => opts -> (p, X, C) -> (
     C.cache.cohomology   ??= new MutableHashTable;
-    C.cache.cohomology#p ??= Ext^p(sheaf X, C, opts))
+    C.cache.cohomology#p ??= Ext^p(sheaf X, C)) -- TODO: use the options?
 
 -----------------------------------------------------------------------------
 
 euler Complex := C -> sum(pairs C.module, (i, M) -> (-1)^i * euler M)
+
+-----------------------------------------------------------------------------
+-- Common complexes of sheaves
+-----------------------------------------------------------------------------
+
+-- TODO: Beilinson resolution of the diagonal for PP^n
+
+-- TODO: follow what koszulComplex from Complexes does instead?
+koszulComplex SheafMap := Complex => {} >> o -> f -> (
+    F := source f;
+    r := rank(module F ** quotient support F);
+    complex apply(r, i -> koszul(i + 1, f)))
+
+eulerSequence = method()
+eulerSequence ProjectiveVariety := Complex => X -> (
+    -- Given a projective variety X \subset PP^n, returns the two maps
+    -- 0 <-- OO_X^1 <-- OO_X^(n+1)(-1) <-- Omega_PP^n|X <-- 0
+    complex { sheaf_X vars(S := ring X), sheaf_X inducedMap(source vars S, ker vars S) })
+
+cotangentSequence = method();
+cotangentSequence ProjectiveVariety := Complex => X -> (
+    p := cotangentSurjection X;
+    i := inducedMap(source p, ker p);
+    complex {p, i})
+
+idealSheafSequence = method()
+idealSheafSequence ProjectiveVariety := Complex => X -> (
+    -- Given a projective variety X \subset PP^n, returns the sequence
+    -- 0 -> I_X -> OO_P -> OO_P/I_X -> 0
+    IX := idealSheaf(X);
+    i := inducedMap(ambient IX, IX);
+    p := inducedMap(coker i, ambient IX);
+    complex {p, i})
+
+-----------------------------------------------------------------------------
+-- Common maps of sheaves
+-----------------------------------------------------------------------------
+
+cotangentSurjection = method()
+cotangentSurjection ProjectiveVariety := SheafMap => X -> X.cache.cotangentSurjection ??= ((
+    -- Given a projective variety X \subset PP^n,
+    -- returns the surjection Omega_P^n|X -> Omega_X
+    C := eulerSequence X;
+    OmegaX := cotangentSheaf(X, MinimalGenerators => false);
+    OmegaPX := C_2;
+    if gens module OmegaX != gens module OmegaPX then error "different generators";
+    p := (sheaf inducedMap(coker relations module OmegaX, ambient module OmegaX)) * inducedMap(ambient OmegaPX, OmegaPX);
+    inducedMap(image p, source p)))
+
+embeddedToAbstract = method()
+embeddedToAbstract ProjectiveVariety := Matrix => X -> X.cache.embeddedToAbstract ??= ((
+     g := dual cotangentSurjection X;
+     h := inducedMap(coker g, target g);
+     connectingExtMap(0, OO_X^1, h, LengthLimit=>2)))
+
+-----------------------------------------------------------------------------
+-- naiveCotangentComplex
+-----------------------------------------------------------------------------
+
+naiveCotangentComplex = method(TypicalValue => Complex,
+    Options => options exteriorPower ++ { MinimalGenerators => true })
+
+-- The cotangent complex of a closed substack X of a weighted projective space P over a field k
+-- lives in cohomological degrees <= 1. This function computes its truncation to degrees >= 0,
+-- which lives in degrees 0 and 1. The Macaulay2 package Complexes is needed.
+--
+-- The input is a ProjectiveVariety, that is, a closed substack of a weighted projective space.
+-- If Y denotes the affine cone over X in A^{n+1}, X is the quotient stack by the multiplicative group G_m,
+-- [(Y-0)/G_m].
+--
+-- The output is a complex of sheaves on X in cohomological degrees 0 and 1. It can be viewed as the complex
+-- of G_m-equivariant sheaves 0 -> Omega^1_Y -> g^* tensor O_Y -> 0, where g is the Lie algebra of G_m.
+-- (The boundary map is given by plugging in the vector field associated to the G_m-action on Y.)
+-- The cohomology sheaf of this complex in degree 0 is computed by cotangentSheaf(X).
+-- If X is a smooth substack of P (that is, if X is "quasi-smooth"
+-- in the coarse moduli space), then naiveCotangentComplex(X) is equivalent (in the derived category
+-- of graded R-modules modulo those supported at the irrelevant ideal R_{>0}) to the whole cotangent complex of X.
+--
+-- If the characteristic is 0 or the characteristic p > 0 does not divide any of the weights,
+-- then X is a Deligne-Mumford stack, and so the degree-1 cohomology sheaf of this complex is zero.
+-- (In that case, in terms of graded modules, the degree-1 cohomology of this complex is killed by a power
+-- of the irrelevant ideal. That is, it is supported at the origin of the cone Y.)
+-- In that case, naiveCotangentComplex(R) is equivalent (in the derived category above)
+-- to cotangentSheaf(R). But in general, naiveCotangentComplex(R) should be considered as more natural
+-- than its cohomology sheaf in degree 0. Eventually, one might want to consider the full cotangent complex of X,
+-- or at least its truncation to degrees >= -1 rather than >= 0.
+--
+naiveCotangentComplex ProjectiveVariety := opts -> X -> X.cache#(symbol naiveCotangentComplex => opts) ??= (
+    R := assertWeightedZZGraded ring X; -- a graded ring with some positive integer grading
+    -- and X = Proj R is the corresponding subspace of a weighted projective space, viewed as a stack.
+    map0 := eulerDerivation R;
+    sheaf complex({map0}, Base => -1) -- The complex is in homological degrees 0 and -1, that is, cohomological degrees 0 and 1.
+    )
+
+-- The cotangent complex of a closed substack X of a weighted projective space P over a field k
+-- lives in cohomological degrees <= 1. This function computes its ith exterior power truncated to degrees >= 0,
+-- which lives in degrees from 0 to i. The Macaulay2 package Complexes must be loaded.
+--
+-- The input is a ProjectiveVariety, that is, a closed substack of a weighted projective space.
+-- If Y denotes the affine cone over X in A^{n+1}, X is the quotient stack by the multiplicative group G_m,
+-- [(Y-0)/G_m].
+--
+-- The output is a complex of sheaves on X in cohomological degrees from 0 to i. It can be viewed
+-- as the complex of G_m-equivariant sheaves
+--      0 -> Omega^i_Y -> Omega^{i-1}_Y tensor g^* -> ... -> O_Y tensor S^i(g^*) -> 0,
+-- where g is the Lie algebra of G_m.
+-- The cohomology sheaf of this complex in degree 0 is computed by cotangentSheaf(i,R).
+-- If X is a smooth substack of P (that is, if X is "quasi-smooth"
+-- in the coarse moduli space), then naiveCotangentComplex(X) is equivalent (in the derived category
+-- of graded R-modules modulo those supported at the irrelevant ideal R_(>0)) to the whole cotangent complex of X.
+--
+-- If the characteristic is 0 or the characteristic p > 0 does not divide any of the weights,
+-- then X is a Deligne-Mumford stack, and so HH^i of this complex is zero except when i=0.
+-- (In that case, in terms of graded modules, the degree-1 cohomology of this complex is killed by a power
+-- of the irrelevant ideal. That is, it is supported at the origin of the cone Y.)
+-- In that case, naiveCotangentComplex(i,X) is equivalent (in the derived category above)
+-- to cotangentSheaf(i,X). But in general, naiveCotangentComplex(i,X) should be considered as more natural
+-- than its cohomology sheaf in degree 0.
+--
+naiveCotangentComplex(ZZ, ProjectiveVariety) := opts -> (i, X) -> (
+    R := ring X;
+    -- Here R is a graded ring with some positive integer grading,
+    -- and X = Proj R is the corresponding subspace of a weighted projective space, viewed as a stack.
+    if i == 0 then (
+	return complex R);
+    d := eulerDerivation R;
+    M0 := source d; -- Omega^1_Y, with its G_m-action.
+    d1 := matrix entries d; -- The row (a_1 x_1, ..., a_n x_n).
+    modulelist := apply(i+1, j -> exteriorPower(j, M0, Strategy => opts.Strategy)); -- This lists the modules O_Y, Omega^1_Y, ..., Omega^i_Y
+    -- as quotient modules, with the same order of generators used by koszulComplex.
+    koszultrunc := koszulComplex(d1, Concentration => (0,i)); -- The Koszul complex of d1,
+    -- truncated to: 0 -> R^(n choose i) -> ... -> R^(n choose 0) -> 0, viewed as in homological degrees i,...,0.
+    maplist := apply(i, j -> map(modulelist#j, modulelist#(j+1), dd^koszultrunc_(j+1), Degree => 0));
+    -- That lists the maps in the complex we want.
+    sheaf complex(maplist, Base => -i)) -- The complex is in homological degrees 0,-1,...,-i,
+-- that is, cohomological degrees 0,1,...,i.
 
 -----------------------------------------------------------------------------
 

@@ -1,3 +1,30 @@
+TEST /// -- extend scalars for a morphism of sheaves
+  debug Varieties
+  S = QQ[x,y,z];
+  X = Proj S;
+  R = S / ideal z;
+  Y = Proj R;
+  f = sheaf_X map(S^1, S^{-1}, {{S_0}});
+  g = baseChange(f, OO_Y);
+  assert(baseChange(f, S) === f);
+  assert(variety g === Y);
+  assert(source g == baseChange(source f, OO_Y));
+  assert(target g == baseChange(target f, OO_Y));
+  assert(isWellDefined g);
+  assert(matrix g == (matrix f) ** R);
+///
+
+TEST /// -- contract the correct tensor factor in sheaf Koszul maps
+S = QQ[a..d];
+  X = Proj S;
+  K = koszulComplex sheaf_X vars S;
+  assert isWellDefined K;
+  scan(1..3, i -> assert(matrix K.dd_i * matrix K.dd_(i+1) == 0));
+  S = QQ[a..d, Degrees => {1,2,3,4}];
+  X = Proj S;
+  assert isWellDefined koszulComplex sheaf_X vars S;
+///
+
 TEST ///
   S = QQ[x_1..x_3];
   X = Proj S;
@@ -8,27 +35,30 @@ TEST ///
   shphi = map(G,F,phi1)
   assert(source shphi === OO_X^3(-1))
   assert(target shphi === OO_X^1)
-  assert(shphi.degree === 1)
+  assert(shphi.degree === {1})
   --
   phi = truncate(3,phi1);
   shphi2 = map(G,F,phi,3)
   assert(source shphi2 === OO_X^3(-1))
   assert(target shphi2 === OO_X^1)
-  assert(shphi2.degree === 3)
+  assert(shphi2.degree === {3})
   -- tests for dual
   shphi3 = map(sheaf target phi,F,phi,3)
   assert isWellDefined shphi3
   assert isWellDefined dual shphi3
-  assert(shphi3.degree === 3)
-  assert((dual shphi3).degree === 0)
+  assert(shphi3.degree === {3})
+  assert((dual shphi3).degree === {0})
   --
   shphi4 = map(G, sheaf source phi, phi)
   assert isWellDefined shphi4
   assert isWellDefined dual shphi4
-  assert(shphi4.degree === 3)
-  assert((dual shphi4).degree === 0)
+  assert(shphi4.degree === {3})
+  assert((dual shphi4).degree === {0})
   --
   isWellDefined map(OO_X^1, OO_X^0, 0)
+
+  (f, g) = (map(S^0, S^0, 0), map(S^0, S^1, 0))
+  assert(f * g === matrix(sheaf f * sheaf g))
 ///
 
 TEST ///
@@ -100,6 +130,14 @@ TEST ///
   peek F.module.cache
   shsMap = sheaf(sMap,4)
   lift shsMap
+///
+
+TEST ///
+  -- fails in multigraded case
+  needsPackage "NormalToricVarieties"
+  X = (toricProjectiveSpace 1) ^** 2
+  f = map(OO_X^1,OO_X^2 (-1,0) ++ OO_X^2 (0,-1), matrix vars ring X)
+  lift f
 ///
 
 TEST ///
@@ -203,9 +241,9 @@ TEST ///
   S = kk[x,y,z]
   R = S/ideal(x)
   f = vars R
-  f' = flattenMorphism f
-  target f' == flattenModule target f
-  source f' == flattenModule source f
+  f' = liftMorphism f
+  target f' == liftModule target f
+  source f' == liftModule source f
 ///
 
 TEST ///
@@ -293,6 +331,12 @@ TEST ///
 ///
 
 TEST ///
+  S = (ZZ/2)[x,y]
+  D = sheaf(S^1/x)
+  assert(sheafHom(id_D, D) == id_D)
+///
+
+TEST ///
   -- this may be the core of the bug mentioned above:
   S = QQ[x,y,z]
   A = S^{1}
@@ -347,6 +391,21 @@ TEST ///
   elapsedTime assert isIsomorphic(OO_X^1, prune F)
 ///
 
+TEST ///
+  -- tests for isomorphism
+  R = QQ[x,y,z]
+  X = Proj R
+  F = sheaf(R^1/(x,y))
+  F1 = sheaf HH^0(F(>=-1))
+  F2 = sheaf HH^0(F(>=-10))
+  assert isIsomorphic(F1,F2)
+  g = isomorphism(F1,F2)
+  assert isWellDefined g
+  assert isIsomorphism g
+  -- FIXME
+  --assert(source g === F2)
+  --assert(target g === F1)
+///
 
 TEST ///
   -- tests for consistent truncations
@@ -389,7 +448,7 @@ TEST ///
   assert(g === sheaf inducedMap(module source f, module ker f))
 ///
 
-///
+TEST ///
   -- tests for connectingExtMap
   K = ZZ/11
   S = K[x,y,z,t]
@@ -422,7 +481,7 @@ TEST ///
   assert(g * h === f)
 ///
 
-///
+TEST ///
   -- tests for cotangentSurjection
   S = QQ[x,y,z,w]
   P = Proj S
@@ -443,7 +502,7 @@ TEST ///
 ///
 
 
-///
+TEST ///
   -- tests for embeddedToAbstract
   S = (ZZ/17)[x,y,z]
   I = ideal(x^5+y^5+z^5)

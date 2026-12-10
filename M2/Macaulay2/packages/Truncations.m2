@@ -10,6 +10,7 @@
 -- 3. turn into hook strategies
 -- 4. remove [basis, Truncate], call rawBasis in truncation0
 -- 5. finish basis'
+-- 6. support Picard groups with torsion
 ---------------------------------------------------------------------------
 newPackage(
     "Truncations",
@@ -31,7 +32,10 @@ importFrom_Core {
     "freeComponents",
     "raw", "rawHilbertBasis", "rawSelectByDegrees",
     "tryHooks",
+    "reduce",
     }
+
+importFrom_Polyhedra "inputRays"
 
 -- "truncate" is exported by Core
 export {
@@ -54,23 +58,40 @@ truncateImplemented Ring := Boolean => R -> (
     or isPolynomialRing A and ZZ === coefficientRing A
     )
 
--- checkOrMakeDegreeList: takes a degree, and degree rank:ZZ
+-- TODO: combine with m2/engine.m2
+isListOfIntegers        = (r, x) -> instance(x, List) and all(x, i -> class i === ZZ) and #x == r
+isListOfListsOfIntegers = (r, x) -> instance(x, List) and all(x, isListOfIntegers_r)
+
+-- makeDegreeList: takes degree rank, one or more degrees, and degrees of a module
 -- output: a list of degrees, all of the correct length (degree rank), otherwise an error
 -- in the following n represents an integer, and d represents a list of integers:
 --  n          --> {{n}}          if degree rank is 1
 -- {n0,...,ns} --> {{n0,...,ns}}  if length is the degree rank
 -- {d0,...,ds} --> { d0,...,ds }  if length of each di is the degree rank
-checkOrMakeDegreeList = method()
-checkOrMakeDegreeList(ZZ,   ZZ) := (n, degrank) -> (
-    if degrank === 1 then {{n}} else error("expected a degree of length " | degrank))
-checkOrMakeDegreeList(List, ZZ) := (L, degrank) -> (
-    if #L === 0 then error "expected nonempty list of degrees";
-    if all(L, d -> instance(d, ZZ))
-    then if #L === degrank then {L} else error("expected a multidegree of length " | degrank)
-    else ( -- If L is a list of lists of integers, all the same length, L will be returned.
-        if all(L, deg -> instance(deg, VisibleList) and #deg === degrank and all(deg, d -> instance(d, ZZ)))
-        then sort L else error("expected a list of multidegrees, each of length " | degrank))
-    )
+makeDegreeList = method()
+makeDegreeList(ZZ,   ZZ, List) := (r, deg, degs) -> (
+    if 1 == r then {{deg}} else error("expected a degree of length ", r))
+makeDegreeList(ZZ, List, List) := (r, deg, degs) -> (
+    -- TODO: "min degs" above should respect the truncation cone, but doesn't
+    mindegs := if degs === {} then toList(r:0) else min degs;
+    if 0 <= #deg and isListOfListsOfIntegers(r, deg) then sort deg  else
+    if r == #deg then { apply(deg, mindegs, (d, d0) ->
+	if instance(d, ZZ) then d  else
+	-- replace -infinity entries with the minimum of the module degrees
+	if d === -infinity then d0 else
+	error("unexpected degree entry encountered: ", toString d)) } else
+    error("expected a single multidegree or a list of multidegrees, each of length ", r))
+makeDegreeList(ZZ, InfiniteNumber, List) := (r, deg, degs) -> (
+    if deg === -infinity then {min degs} else {{deg}})
+
+-- if this happens, truncation should be idempotent
+isNegativeInfinity = degs -> degs === -infinity or instance(degs, List) and all(degs, isNegativeInfinity)
+-- if this happens, truncation should return zero
+isPositiveInfinity = degs -> degs ===  infinity or instance(degs, List) and all(degs, isPositiveInfinity)
+
+-- FIXME: rawSelectByDegrees doesn't work with torsion degree groups at all
+-- c.f. https://github.com/Macaulay2/M2/issues/3578
+selectByDegrees = (M, lo, hi) -> rawSelectByDegrees(raw (ring M)^(-degrees M), lo, hi)
 
 --------------------------------------------------------------------
 -- Divisorial information
@@ -78,6 +99,7 @@ checkOrMakeDegreeList(List, ZZ) := (L, degrank) -> (
 
 -- Generators of effective cone
 effGenerators = method(TypicalValue => Matrix)
+-- TODO: should probably be cached, so Chambers, etc can be stored in it
 effGenerators Ring := R -> tryHooks((effGenerators, Ring), R, R -> map(degreeGroup R, , transpose matrix degrees R))
 
 -- Generators of Nef cone
@@ -86,7 +108,7 @@ nefGenerators Ring := R -> null -- will be overridden in Varieties package
 
 -- Effective cone of X as a polyhedral object
 effCone = method(TypicalValue => Cone)
-effCone Ring := R -> tryHooks((effCone, Ring), R, R -> convexHull(matrix{0_(degreeGroup R)}, effGenerators R))
+effCone Ring := R -> tryHooks((effCone, Ring), R, R -> coneFromVData(QQ ** effGenerators R))
 
 -- Nef cone of X as a polyhedral object
 nefCone = method(TypicalValue => Cone)
@@ -127,7 +149,7 @@ truncationPolyhedron(Matrix, Matrix) := Polyhedron => opts -> (A, b) -> (
     -- this is correct when the truncation cone equals the positive quadrant
     then polyhedronFromHData(hdataLHS, hdataRHS)
     -- otherwise, compute the preimage of the truncation cone
-    else affinePreimage(-hdataLHS, opts#Cone * convexHull(z, I), hdataRHS))
+    else affinePreimage(-hdataLHS, coneFromVData rays opts#Cone * convexHull(z, I), hdataRHS))
 
 -- Assume the same conditions as above,
 -- then basisPolyhedron returns a polyhedron in the lattice of
@@ -154,10 +176,12 @@ basisPolyhedron(Matrix, Matrix) := Polyhedron => opts -> (A, b) -> (
 -- Algorithms for truncations of a polynomial ring
 --------------------------------------------------------------------
 
+TruncationsMutex = new Mutex
+
 truncationMonomials = method(Options => { Exterior => {}, Cone => null })
 truncationMonomials(List, Module) := opts -> (degs, F) -> (
     -- inputs: a list of multidegrees, a free module F = sum_i R(-a_i)
-    -- assume checkOrMakeDegreeList has already been called on degs
+    -- assume makeDegreeList has already been called on degs
     (R1, phi1) := flattenRing (R := ring F);
     ext := if opts.Exterior =!= null then opts.Exterior else (options R1).SkewCommutative;
     nef := if opts#Cone     =!= null then opts#Cone     else  nefCone R1; -- changing to effCone gives an alternative result
@@ -166,8 +190,9 @@ truncationMonomials(List, Module) := opts -> (degs, F) -> (
     -- TODO: call findMins on degs, but with respect to the given cone!
     -- checks to see if twist S(-a) needs to be truncated
     isInCone := if nef === null then a -> any(degs, d -> d_free << a) else (
-	-- FIXME
-        truncationCone := nef + convexHull(matrix (transpose degs)_free);
+	-- FIXME: if nef is negative, this is messed up
+	-- FIXME: "coneFromVData rays" is here to fix ambDim(nef)
+        truncationCone := coneFromVData rays nef + convexHull(matrix (transpose degs)_free);
 	a -> contains(truncationCone, convexHull matrix transpose{a}));
     -- TODO: either figure out a way to use cached results or do this in parallel
     directSum apply(degrees F, a -> if isInCone a_free then gens R^{a} else concatCols(
@@ -176,23 +201,40 @@ truncationMonomials(List, Ring) := opts -> (d, R) -> (
     -- inputs: a single multidegree, a graded ring
     -- valid for total coordinate ring of any simplicial toric variety
     -- or any polynomial ring, quotient ring, or exterior algebra.
-    R#(symbol truncate, d, if opts#Cone =!= null then rays opts#Cone) ??= (
-        (R1, phi1) := flattenRing R;
+    C := if opts#Cone =!= null then opts#Cone.cache.inputRays else id_(degreeGroup R);
+    lock TruncationsMutex;
+    mutex := (R#("TruncateMutex", d) ??= new Mutex);
+    unlock TruncationsMutex;
+    lock mutex;
+    if R#?(symbol truncate, d, C) then (
+	B := R#(symbol truncate, d, C);
+	unlock mutex; return B);
+    --
+    R#(symbol truncate, d, C) ??= (
+	(R1, phi1) := flattenRing R;
         -- generates the effective cone
         A := effGenerators R1;
         F := freeComponents target A;
         b := transpose matrix{d_F};
         P := truncationPolyhedron(A^F, b, opts);
-        H := entries map(ZZ, rawHilbertBasis raw transpose rays cone P); -- ~50% of computation
+	-- FIXME: this is a kludge, but alas entries is slow: https://github.com/Macaulay2/M2/issues/4016
+        -- TODO: call rawNormalizDeg1Elements instead
+	H := transpose entries transpose map(ZZ, rawHilbertBasis(raw transpose rays cone P, 0, 0, false)); -- ~50% of computation
         J := leadTerm ideal R1;
         ambR := ring J;
         -- generates the Nef cone
         --nefgens := matrix(ambR, { for h in H list if h#0 === 0 then ambR_(drop(h, 1)) else continue });
-        mongens := matrix(ambR, { for h in H list if h#0 === 1 then ambR_(drop(h, 1)) else continue });
+	mongens := matrix(ambR, { for h in H list if h#0 === 1 then ambR_(drop(h, 1)) else continue });
         result := mingens ideal(mongens % J);
         if R1 =!= ambR then result = result ** R1;
         if R =!= R1 then result = phi1^-1 result;
-        result))
+	-- discard generators whose free component of degree matched,
+	-- but the torsion component was not feasible.
+	psrc := positions(degrees source result, deg -> isSubset(
+		image map(target C, , transpose{deg}), image C));
+	submatrix(result, , psrc));
+    unlock mutex;
+    R#(symbol truncate, d, C))
 
 truncation0 = (deg, M) -> (
     -- WARNING: valid for a polynomial ring with degree length = 1.
@@ -245,16 +287,22 @@ truncate(List, Ideal)  := Ideal  => truncateModuleOpts >> opts -> (degs, I) -> i
 truncate(List, Module) := Module => truncateModuleOpts >> opts -> (degs, M) -> (
     if M == 0 then return M;
     if not truncateImplemented(R := ring M) then error "cannot use truncate with this ring type";
-    degs = checkOrMakeDegreeList(degs, degreeLength R);
+    if isNegativeInfinity degs then return M;
+    if isPositiveInfinity degs then return R^0;
+    if debugLevel > 1 then printerr("truncating module with ", toString numgens M, " generators");
+    degs = makeDegreeList(degreeLength R, degs, degrees M);
     doTrim := if opts.MinimalGenerators then trim else identity;
     doTrim if degreeLength R === 1 and any(degrees R, d -> d =!= {0})
     then truncation1(min degs, M)
     else if isFreeModule M then return ( -- NOTE: skip trimming
-        image map(M, , truncationMonomials(degs, M, Cone => opts#Cone)))
+	f := truncationMonomials(degs, M, Cone => opts#Cone);
+	if source f === target f and f == 1 then M else image map(M, , f))
     else if not M.?relations then (
-        image map(M, , truncationMonomials(degs, cover M, Cone => opts#Cone)))
+	f = truncationMonomials(degs, cover M, Cone => opts#Cone);
+	if source f === target f and f == 1 then M else image map(M, , f))
     else subquotient(
         gens truncate(degs, image generators M, opts ++ { MinimalGenerators => false }),
+	-- TODO: add an option for skipping truncation of the relations
         gens truncate(degs, image  relations M, opts ++ { MinimalGenerators => false }))
     )
 
@@ -269,6 +317,7 @@ inducedTruncationMap = (G, F, f) -> (
     map(G, F, inducedMap(G, source f', f') // inducedMap(G, source gens G, gens G)))
 
 truncate(List, Matrix) := Matrix => truncateModuleOpts >> opts -> (degs, f) -> (
+    if degs === infinity then return id_((ring f)^0);
     inducedTruncationMap(truncate(degs, target f, opts), truncate(degs, source f, opts), f))
 
 -- TODO: document these
@@ -283,18 +332,19 @@ truncate(List,    List, Matrix) := Matrix => truncateModuleOpts >> opts -> (tard
     -- TODO: assert that srcdegs >= tardegs with respect to the cone of truncation
     inducedTruncationMap(truncate(tardegs, target f, opts),  truncate(srcdegs, source f, opts), f))
 
+-- TODO: add canonicalTruncationMap, or set canonicalMap(M, truncate(d, M)) to work
+
 --------------------------------------------------------------------
 
-truncate(InfiniteNumber, Thing) := truncateModuleOpts >> o -> (d, M) -> (
-    if d === -infinity then M else (ring M)^0)
+truncate(InfiniteNumber, Ring)   := truncateModuleOpts >> o -> (d, R) -> ideal truncate(d, module R, o)
+truncate(InfiniteNumber, Ideal)  := truncateModuleOpts >> o -> (d, I) -> ideal truncate(d, module I, o)
+truncate(InfiniteNumber, Module) := truncateModuleOpts >> o -> (d, M) -> (
+    if d === -infinity then M else image map(M, (ring M)^0, 0))
 
 -- TODO: implement union types in M2 and simplify stuff like this
 truncate(Nothing,        InfiniteNumber, Matrix) :=
 truncate(InfiniteNumber, InfiniteNumber, Matrix) := lookup(truncate, List, List, Matrix)
-
--- TODO: implement union types in M2 and simplify stuff like this
-truncate(Nothing,        InfiniteNumber, Matrix) :=
-truncate(InfiniteNumber, InfiniteNumber, Matrix) := lookup(truncate, List, List, Matrix)
+truncate(InfiniteNumber,                 Matrix) := lookup(truncate, List,       Matrix)
 
 --------------------------------------------------------------------
 -- basis using basisPolyhedron (experimental)
@@ -304,33 +354,56 @@ truncate(InfiniteNumber, InfiniteNumber, Matrix) := lookup(truncate, List, List,
 -- add partial multidegree support
 -- ensure the output is a module over the degree 0 of R
 
-basisMonomials = method()
-basisMonomials(List, Module) := (degs, F) -> (
+basisMonomials = method(Options => options basis ++ { "partial degrees" => null })
+basisMonomials(List, Module) := opts -> (degs, F) -> (
     -- inputs: a list of multidegrees, a free module
-    -- assume checkOrMakeDegreeList has already been called on degs
+    -- assume makeDegreeList has already been called on degs
     -- TODO: either figure out a way to use cached results or do this in parallel
-    R := ring F; directSum apply(degrees F, a -> concatCols apply(degs, d -> basisMonomials(d - a, R))))
-basisMonomials(List, Ring) := (d, R) -> R#(symbol basis', d) ??= (
+--    if #degs == 0 then return basis(0 * F);
+    R := ring F; directSum apply(degrees F, a -> concatCols apply(degs, d -> basisMonomials(d - a, R, opts))))
+basisMonomials(List, Ring) := opts -> (d, R) -> (
     -- inputs: a single multidegree, a graded ring
     -- valid for total coordinate ring of any simplicial toric variety
     -- or any polynomial ring, quotient ring, or exterior algebra.
+    lock TruncationsMutex;
+    mutex := (R#("BasisMutex", d) ??= new Mutex);
+    unlock TruncationsMutex;
+    lock mutex;
+    if R#?(symbol basis', d, opts) then (
+	B := R#(symbol basis', d, opts);
+	unlock mutex; return B);
+    --
+    partialdegs := opts#"partial degrees";
     -- TODO: we should accept _any_ cached truncation as a hint
-    if R#?(symbol truncate, d, null) then (
-        -- opportunistically use cached truncation results
-        -- TODO: is this always correct? with negative degrees?
-        truncgens := R#(symbol truncate, d, null);
-	psrc := rawSelectByDegrees(raw source truncgens, d, d);
-        submatrix(truncgens, , psrc))
-    else (
+    -- B := if R#?(symbol truncate, d, null) and partialdegs === null then (
+    --     -- opportunistically use cached truncation results
+    --     -- TODO: is this always correct? with negative degrees?
+    --     truncgens := R#(symbol truncate, d, null);
+    -- 	psrc := selectByDegrees(source truncgens, d, d);
+    --     submatrix(truncgens, , psrc))
+    -- else
+    B = (
         (R1, phi1) := flattenRing R;
         -- generates the effective cone
         A := effGenerators R1;
+        -- TODO: would be better if basisPolyhedron could also account for torsion
         F := freeComponents target A;
         b := transpose matrix{d_F};
-        -- TODO: would be better if basisPolyhedron could account for torsion
+	-- select partial degree rows
+	if instance(partialdegs, List) then (
+	    varlist := select(#gens R1, i -> not member(i, partialdegs));
+	    A = A^varlist;
+	    d = d^varlist;
+	    );
         P := basisPolyhedron(A^F, b,
             Exterior => (options R1).SkewCommutative);
-        H := entries map(ZZ, rawHilbertBasis raw transpose rays cone P); -- ~40% of computation
+	-- FIXME: the volume computation is slow, but prevents a crash
+        if isCompact P and volume P === 0 then (
+	    B = R#(symbol basis', d, opts) = map(R^1, R^0, 0);
+	    unlock mutex; return B);
+	-- TODO: somehow pass Limit to ask for a single monomial only?
+        -- TODO: call rawNormalizDeg1Elements instead
+        H := entries map(ZZ, rawHilbertBasis(raw transpose rays cone P, 0, 0, false)); -- ~40% of computation
         J := leadTerm ideal R1;
         ambR := ring J;
         -- generates the degree zero part of the basis
@@ -339,18 +412,28 @@ basisMonomials(List, Ring) := (d, R) -> R#(symbol basis', d) ??= (
         result := mingens ideal(mongens % J); -- ~40% of computation
         if R1 =!= ambR then result = result ** R1;
         if R =!= R1 then result = phi1^-1 result;
-        psrc = rawSelectByDegrees(raw source result, d, d);
-        submatrix(result, , psrc)))
+	-- remove the monomials with incorrect degree in torsion component
+	-- FIXME: make sure this part is compatible with partial degrees
+	psrc := selectByDegrees(source result, d, d);
+        submatrix(result, , psrc));
+    R#(symbol basis', d, opts) = B;
+    unlock mutex;
+    B)
 
--- FIXME: when M has relations, it should be pruned
-basis' = method(Options => options basis)
+basis' = method(Options => options basisMonomials)
 basis'(List, Module) := Matrix => opts -> (degs, M) -> (
-    if M == 0 then return M;
+    if M == 0 then return map(M, 0, 0);
     if not truncateImplemented(R := ring M) then error "cannot use basis' with this ring type";
-    degs = checkOrMakeDegreeList(degs, degreeLength R);
-    if isFreeModule M
-    then map(M, , basisMonomials(degs, M))
-    else map(M, , basis'(degs, target presentation M, opts)))
+    degs = makeDegreeList(degreeLength R, degs, degrees M);
+    B := if isFreeModule M then (
+	map(M, , basisMonomials(degs, M, opts)))
+    else if not M.?relations then (
+	map(M, , basisMonomials(degs, cover M, opts)))
+    else inducedMap(M, ,
+	-- TODO: "mingens image" seems silly ...
+	mingens image map(ambient M, ,
+	    reduce(super M, raw gens image basis'(degs, image generators M))))
+    )
 
 --------------------------------------------------------------------
 ----- Tests section

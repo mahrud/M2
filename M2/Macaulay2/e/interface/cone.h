@@ -29,26 +29,34 @@ extern "C" {
 
 /** \brief Extreme rays of a polyhedral cone given by inequalities, via libnormaliz.
  *
- * Computes the extreme rays of the cone `{ x in QQ^c : C * x <= 0 }`
- * defined by linear inequalities. The implementation negates `C` on the
- * way in because libnormaliz uses the opposite convention `A * x >= 0`.
+ * Computes the extreme rays of the cone `{ x in QQ^c : A * x <= 0 }`
+ * defined by linear inequalities, cut by the equations `B * x == 0`. The
+ * implementation negates `A` on the way in because libnormaliz uses the
+ * opposite convention `A * x >= 0`.
  *
- * \param C An $r \times c$ matrix over ZZ.
- * \return An $n \times c$ matrix over ZZ whose **rows** are the extremal rays
- *         of the cone, or `nullptr` on engine error.
+ * \param A An $r \times c$ matrix over ZZ giving the inequalities.
+ * \param B An $s \times c$ matrix over ZZ giving the equations; pass a
+ *         matrix with no rows for none.
+ * \return An $(m + n + 1) \times c$ matrix over ZZ, or `nullptr` on engine
+ *         error. Its first $m$ **rows** are the extremal rays of the cone and
+ *         the next $n$ are generators of its maximal subspace; the extra last
+ *         row exists only to carry $m$ in its first entry, since a single
+ *         Matrix has to return both blocks at once.
  *
  * \par Example (M2 top level)
  * \code{.unparsed}
  *   A = matrix {{1,1,1}, {-1,1,0}, {-1,0,1}, {1,2,3}}
- *   map(ZZ, rawFourierMotzkin raw A)
- *     -- matrix {{-1, -1, -1}, {1, -2, 1}, {1, 1, -2}}
+ *   R = map(ZZ, rawFourierMotzkin(raw A, raw map(ZZ^0, ZZ^3, 0)))
+ *     -- matrix {{-1, -1, -1}, {1, -2, 1}, {1, 1, -2}, {3, 0, 0}}
+ *   m = R_(numRows R - 1, 0)     -- 3, the number of extremal rays
+ *   R^{0..m-1}                   -- the extremal rays themselves
  * \endcode
- * The three rows of the result are the extremal rays of the cone
- * `{x in QQ^3 : A x <= 0}`.
+ * The cone `{x in QQ^3 : A x <= 0}` is pointed, so its maximal subspace is
+ * trivial and the ray block is followed directly by the count row.
  *
  * \ingroup cones
  */
-const Matrix /* or null */ *rawFourierMotzkin(const Matrix *C);
+const Matrix /* or null */ *rawFourierMotzkin(const Matrix *A, const Matrix *B);
 
 /** \brief Hilbert basis of a polyhedral cone given by its rays, via
 libnormaliz.
@@ -83,7 +91,58 @@ libnormaliz.
  *
  * \ingroup cones
  */
-const Matrix /* or null */ *rawHilbertBasis(const Matrix *C);
+/**
+ * Strategy values accepted by the Normaliz-backed cone routines below.
+ *
+ * The values are intentionally independent of libnormaliz's internal enum
+ * values, which are not part of the Macaulay2 interface ABI.
+ */
+enum RawHilbertBasisStrategy {
+  RawHilbertBasisDefault = 0,
+  RawHilbertBasisDual = 1,
+  RawHilbertBasisPrimal = 2,
+  RawHilbertBasisPrimalBottom = 3,
+  RawHilbertBasisPrimalNoBottom = 4
+};
+
+const Matrix /* or null */ *rawHilbertBasis(const Matrix *C,
+                                            int strategy,
+                                            int threads,
+                                            bool verbose);
+
+/** \brief Degree-one lattice elements of a graded cone, via libnormaliz.
+ *
+ * The input is the row matrix of cone rays.  The cone must have a positive
+ * grading for Normaliz to define degree one.  The strategy values and the
+ * thread and verbosity options are the same as for rawHilbertBasis.
+ *
+ * \return An $n \times c$ integer matrix whose rows are the degree-one
+ *         elements, or `nullptr` on engine error.
+ */
+const Matrix /* or null */ *rawNormalizDeg1Elements(const Matrix *C,
+                                            int strategy,
+                                            int threads,
+                                            bool verbose);
+
+/** \brief Test whether a graded cone is integrally closed, via libnormaliz.
+ *
+ * The input and options have the same meaning as for rawNormalizDeg1Elements.
+ */
+bool rawNormalizIsIntegrallyClosed(const Matrix *C,
+                           int strategy,
+                           int threads,
+                           bool verbose);
+
+/** \brief Return a witness that a graded cone is not integrally closed.
+ *
+ * The witness is returned as a one-row integer matrix, or `nullptr` when no
+ * witness exists (or on engine error).  The input and options have the same
+ * meaning as for rawNormalizDeg1Elements.
+ */
+const Matrix /* or null */ *rawNormalizWitnessNotIntegrallyClosed(const Matrix *C,
+                                                          int strategy,
+                                                          int threads,
+                                                          bool verbose);
 
 /** \brief Gopakumar-Vafa invariants of a Calabi-Yau threefold.
  *
@@ -345,6 +404,8 @@ MutableMatrix /* or null */ *rawLatticePointsNormaliz(const Matrix *A,
  */
 MutableMatrix /* or null */ *rawConeInteriorPoint(const Matrix *A);
   
+M2_bool rawConeContains(const Matrix *C, const Matrix *deg);
+
 #  if defined(__cplusplus)
 }
 #  endif

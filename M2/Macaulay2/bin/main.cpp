@@ -21,12 +21,20 @@
 #include <string>
 #include <thread>
 #include <vector>
+
 #include <flint/flint.h> // for flint_set_abort
+#include <libnormaliz/general.h> // nmz_interrupted
 
 /* ######################################################################### */
 
 JumpCell abort_jmp;
-JumpCell interrupt_jmp;
+
+// thread-local: a jmp_buf must be resumed on the thread that set it (see msolve.cpp)
+thread_local JumpCell interrupt_jmp;
+
+// True while this thread is inside libnormaliz (see NormalizActiveGuard in cone.cpp);
+// gates whether interrupt_handler should touch the process-wide nmz_interrupted flag.
+thread_local bool normalizComputationActive = false;
 
 extern "C" void clean_up();
 extern "C" void system_cpuTime_init();
@@ -39,6 +47,8 @@ static bool gotArg(const char* arg, char* const * argv) {
 extern int have_arg_no_int;
 
 extern int tokens_stopIfError_id;
+
+extern pthread_cond_t *currentTask;
 
 bool tokens_stopIfError;
 bool interrupts_interruptPending;
@@ -200,6 +210,13 @@ void* interpFunc(ArgCell* vargs)
 
 /* ######################################################################### */
 
+// Called when a specific task is explicitly cancelled (see supervisor.cpp), to nudge
+// foreign libraries that poll a process-wide flag rather than a per-thread one.
+extern "C" void interrupts_notifyForeignLibraries()
+{
+  libnormaliz::nmz_interrupted = 1;
+}
+
 extern "C" void oursignal(int sig, void (*handler)(int)) {
  #ifdef HAVE_SIGACTION
   struct sigaction act;
@@ -308,6 +325,8 @@ void interrupt_handler(int sig) {
 	  _Exit(interruptExit);
 	}
 	interrupts_setInterruptFlag();
+	pthread_cond_broadcast(currentTask);
+	if (normalizComputationActive) libnormaliz::nmz_interrupted = 1;
 	if (interrupt_jmp.is_set) LONGJUMP(interrupt_jmp.addr);
       }
 

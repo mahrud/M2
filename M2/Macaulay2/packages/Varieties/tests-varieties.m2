@@ -1,16 +1,37 @@
+TEST /// -- accept weighted projective stack shorthand over QQ
+scan({ProjectiveStack(1,2,3), ProjectiveSpace(1,2,3),
+        ProjectiveStack_(ZZ/101)(1,2,3), ProjectiveSpace_(ZZ/101)(1,2,3)}, X -> (
+      assert(dim X == 2);
+      assert(degrees ring X == {{1},{2},{3}});
+      ));
+  assert(coefficientRing ring ProjectiveStack(1,2,3) === QQ);
+  assert(dim(ProjectiveSpace^2) == 2);
+///
+
 TEST /// -- twisted global section module
   ringP3 = ZZ/101[x_0..x_3]
   ringP1 = ZZ/101[s,t]
   cubicMap = map(ringP1, ringP3, {s^3, s^2*t, s*t^2, t^3})
   idealCubic = kernel cubicMap
-  Cubic = Proj(ringP3/idealCubic)
+  R1 = ringP3/idealCubic
+  Cubic = Proj R1
   Omega = cotangentSheaf Cubic
-  -- certain changes in the code for twisted global sections
-  -- (e.g. omitting MinimalGenerators => true in calling Hom)
-  -- add random coefficients in the presentation of Omega.
-  -- TODO: can we get back to this output?
+  -- It is not reasonable to insist that module Omega be "equal" (for Macaulay2) to the answer we want,
+  -- because that requires the same choice (and order) of generators for the ambient free module.
+  -- It is a good enough check to make sure that it has the correct Hilbert series.
   --assert(module Omega(1) === coker matrix(ring Cubic, {{-x_3, -x_2, -x_1}, {x_2, x_1, x_0}}))
-  assert(module Omega(1) === coker matrix(ring Cubic, {{-2*x_3, -2*x_2, -2*x_1}, {x_2, x_1, x_0}}))
+  assert(hilbertSeries module Omega(1) === hilbertSeries coker matrix(ring Cubic, {{-x_3, -x_2, -x_1}, {x_2, x_1, x_0}}))
+///
+
+TEST ///
+  S = QQ[a..d];
+  I = monomialCurveIdeal(S,{1,3,4})
+  R = S/I
+  X = Proj R
+  F = prune sheaf (module I ** R)
+  assert F.cache.?pruningMap
+  -- making sure that trivial direct sums don't clear cache
+  assert(F^1).cache.?pruningMap
 ///
 
 TEST /// -- twisted cubic curve
@@ -22,7 +43,7 @@ TEST /// -- twisted cubic curve
   G = OO_X(-2);
   -- note G is OO_(P^1)(-6)
   assert(prune F === G);
-  maxRegs = max(regularity F.module, regularity G.module) + 1 -- 3
+  maxRegs = 4; -- This is max(regularity F.module, regularity G.module) + 1, where the modules are viewed as S-modules.
   M = truncate(maxRegs, F.module, MinimalGenerators => false)
   N = truncate(maxRegs, G.module, MinimalGenerators => false)
   assert(prune sheaf M === prune F)
@@ -36,8 +57,37 @@ TEST ///
 ///
 
 TEST ///
-X = Proj(ZZ[x]/(2*x))
-assert(char X == 2)
+  X = Proj(ZZ[x]/(2*x))
+  assert(char X == 2)
+///
+
+TEST /// -- degree of a projective variety
+  S1 = ZZ/3[x,y,z,w];
+  I1 = ideal(x^5-y*z^3*w+w^5-x*z^4);
+  R1 = S1/I1;
+  X1 = Proj R1
+  assert(degree X1 == 5)
+  S2 = QQ[u,v,w,Degrees=>{1,2,3}];
+  I2 = ideal(u^7+v^2*w);
+  R2 = S2/I2;
+  X2 = Proj R2
+  assert(degree X2 == 7/6)
+///
+
+TEST ///
+  needsPackage "Depth"
+  T = ZZ/5[x0,x1];
+  S = ZZ/5[a,b,c,d];
+  g = map(T, S, {x0^3, x0^2*x1, x0*x1^2, x1^3});
+  X1 = Proj(S/(ker g))
+  assert(isCohenMacaulay X1)
+  R2 = QQ[x,y,u,v]/(x*u, x*v, y*u, y*v);
+  X2 = Proj R2
+  assert(not isCohenMacaulay R2)
+  assert(isCohenMacaulay X2)
+  R3 = QQ[r,s,t]/(r*s,r*t);
+  X3 = Proj R3;
+  assert(not isCohenMacaulay X3) -- The function checks whether X is Cohen-Macaulay AND equidimensional.
 ///
 
 end
@@ -96,6 +146,7 @@ prune dual canonicalBundle X === OO_X(3)
 -- vector bundle on a curve, e.g. to create Hirzebruch surfaces
 restart
 debug Core
+PP = ProjectiveSpace
 kk = QQ
 C = PP_kk^1 -- a curve
 S = ring C
@@ -109,6 +160,11 @@ PP_QQ^2
 PP_QQ^{1,2}
 PP_QQ(1,2,3)
 PP sheaf_C S^{0,-3}
+
+-- TODO: should these error?
+PP 4
+PP{1,2,3}
+PP^(1,2,3)
 
 -- TODO: speed this up
 -- https://groups.google.com/g/macaulay2/c/q64H_WLg5Uc/m/D_IRGdL2xCQJ

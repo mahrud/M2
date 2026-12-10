@@ -1,3 +1,27 @@
+TEST /// -- reject ambient Ext results for intrinsic RHom on quotients
+R = QQ[x,y,z];
+  X = Proj R;
+  F = OO_X^1;
+  assert(rank HH^0 RHom(F,F) == 1);
+  X = Proj(R/(z));
+  F = OO_X^1;
+  assert(rank Ext^1(F,F) == 0);
+  assert(try (RHom(F,F); false) else true);
+  assert(try (RHom(F,F,0); false) else true);
+///
+
+TEST /// -- honor Degree in hypercohomology of complexes
+R = QQ[x,y];
+  C = complex R;
+  assert(hh^0(C, Degree => 2) == 3);
+  scan(0..1, p -> scan({-3,2}, a -> (
+      assert(hh^p(C, Degree => a) == hh^p C(a));
+      assert(hh^p(C, -4, 4, Degree => a) == hh^p(C(a), -4, 4));
+      D := C(a);
+      assert(toString hh^p(C(*), Degree => a) == toString hh^p(D(*)));
+      )));
+///
+
 TEST ///
   -- tests for Euler sequence
   S = QQ[x,y,z]
@@ -31,7 +55,7 @@ TEST ///
   assert(target i === source p)
   assert(target p == F)
   assert(prune p === map(OO_X^1(2),OO_X^2(1), map(S^{2}, , {{x, -y}})))
-  assert(prune i === map(OO_X^2(1),OO_X^1, map(S^{2:1}, , {{y}, {-x}})))
+  assert(prune i === map(OO_X^2(1),OO_X^1, map(S^{2:1}, , {{y}, {x}})))
   assert(coker i == F)
   assert(image i == ker p)
   assert(ker p == G)
@@ -108,6 +132,7 @@ TEST ///
   f | f
   f_1
   f^10
+  -- TODO: find a non-kludgy solution for this
   assert(f - f == 0)
   assert(f == 1)
   x_1 * f
@@ -165,3 +190,31 @@ loadPackage("Complexes",   FileName => currentDirectory() | "Complexes.m2",   Re
 debug loadPackage("Varieties",   FileName => currentDirectory() | "Varieties.m2",   Reload => true)
 
 check Varieties
+
+TEST /// -- sums of twists of sheaves and complexes share one type
+R = ZZ/101[x,y,z];
+X = Proj R;
+F = OO_X^1;
+C = complex F;
+scan({F, C, complex R^1}, G -> (
+    assert(instance(G(*), SumOfTwists));
+    assert(instance(G(>=2), SumOfTwists));
+    assert((G(>=2))#0 === G);
+    assert((G(>=2))#1#0 == 2);
+    assert(ring G(*) === ring G);
+    assert(toString G(*) == toString expression G(*));
+    scan(0..2, i -> (
+        H := hh^i(G(*), Degree => 2);
+        K := hh^i(F(*), Degree => 2);
+        assert(H.cache.interval === K.cache.interval);
+        assert all({0,1}, j -> toString H#j == toString K#j);
+        assert(toString hh^i(G(>=2)) == toString hh^i(G(*)));
+        ));
+    ));
+assert(variety C(*) === X);
+assert(rank HH^0(F(>=0)) == 1);
+assert(rank Ext^0(F,F(>=0)) == 1);
+assert(try (HH^0(C(*)); false) else true);
+assert(try (HH^0(X,C(*)); false) else true);
+assert(try (Ext^0(F,C(*)); false) else true);
+///

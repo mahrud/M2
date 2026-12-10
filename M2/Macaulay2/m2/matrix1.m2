@@ -6,13 +6,6 @@ needs "quotient.m2"
 
 -----------------------------------------------------------------------------
 
-module RingFamily :=
-module Ring := Module => (cacheValue symbol module)(R -> (
-    result := R^1;
-    result.cache.formation = FunctionApplication {module, (R)};
-    result
-))
-
 matrix(RingFamily,List) := Matrix => opts -> (R,m) -> matrix(default R, m, opts)
 
 matrix(Ring,List) := Matrix => opts -> (R,m) -> (
@@ -178,16 +171,21 @@ commonRing List := L -> (
     ring try sum apply(rings, R -> 0_R) else error "common ring not found")
 
 matrixTable = opts -> (f) -> (
-     R := commonRing f;
+     L := select(flatten f, i -> i =!= 0);
+     R := commonRing L;
      havemat := false;
      f = applyTable(f,
 	 x -> if isMorphism x then (havemat = true; promote(x, R))
 	 else if instance(x, RingElement) or instance(x, Number) then promote(x, R)
 	 else error "expected numbers, ring elements, and matrices");
      if not havemat then return map(R^#f, , f, opts);
-     types := unique apply(flatten f, class);
+     types := unique apply(L, class);
      -- Note: we use Matrix.matrix here, which is different from Matrix#matrix
-     if # types === 1 and types#0 .?matrix then return ( types#0 .matrix opts)(f);
+     -- Note: types is computed from L, which drops the literal zero entries, so
+     -- the shortcut also has to check that there were none: it concatenates the
+     -- blocks directly and cannot infer the shape of a scalar entry.
+     if # types === 1 and types#0 .?matrix and #L === #flatten f
+     then return ( types#0 .matrix opts)(f);
      f = apply(f, row -> new MutableList from row);
      m := #f;
      n := #f#0;
@@ -277,7 +275,7 @@ matrix List := Matrix => opts -> L -> (
     if instance(L#0, Vector) then matrix { apply(L, matrix) } else
     -- construct a matrix from a table of entries or maps
     if isTable L then (matrixTable opts)(L)
-    else error "expected a rows all to be the same length")
+    else error "expected rows all to be the same length")
 
 align := g -> (
      -- generator and relation maps can just as well have a nonzero degree
@@ -441,13 +439,13 @@ comodule Module := Module => M -> cokernel super map(M,M,1)
 quotient Module := Module => opts -> M -> comodule M
 comodule Ideal := Module => I -> cokernel generators I
 quotient Ideal := Module => opts -> I -> (ring I) / I
-module   Ideal := Module => (cacheValue symbol module) (I -> image generators I)
+module   Ideal := Module => I -> I.cache.module ??= image generators I
 
-genera Ideal := (I) -> genera ((ring I)^1/I)
-genus Ideal := (I) -> genus ((ring I)^1/I)
+genera Ideal := I -> genera comodule I
+genus  Ideal := I -> genus  comodule I
 
-eulers(Ideal) := (I) -> eulers((ring I)^1/I)
-euler(Ideal) := (I) -> euler((ring I)^1/I)
+eulers Ideal := I -> eulers comodule I
+euler  Ideal := I -> euler  comodule I
 
 RingElement * Ideal := Ideal => (r,I) -> ideal (r ** generators I)
 Ideal * RingElement := Ideal => (I,r) -> ideal ((generators I)**r)
@@ -625,15 +623,13 @@ homology(Matrix,Matrix) := Module => opts -> (g,f) -> (
      -- i%m gives an error message if the module is not free, but i//m doesn't, so we can't use this code in inverse Matrix to check invertibility:
      -- if i % m != 0 then error "matrix not invertible";
 Matrix.InverseMethod =
-inverse Matrix := (cacheValue symbol inverse) (
-     m -> (
+inverse Matrix := m -> m.cache.inverse ??= (
       if hasEngineLinearAlgebra ring m and isBasicMatrix m then
           basicInverse m
       else (
 	      (quo,rem) := quotientRemainder(id_(target m), m);
 	      if rem != 0 then error "matrix not invertible";
 	      quo))
-     )
 
 Matrix _ Array := Matrix => (f,v) -> f * (source f)_v
 Matrix ^ Array := Matrix => (f,v) -> (target f)^v * f

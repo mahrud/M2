@@ -264,6 +264,7 @@ basisHelper = (opts, lo, hi, M) -> (
     if not all(hi, i -> instance(i, ZZ)) then error("expected a list of integers: ", toString hi);
 
     -- e.g., basis(4, 2, QQ[x])
+    -- FIXME: this needs to account for negatively graded rings
     if #hi == 1 and #lo == 1 and hi - lo < {0}
     then return if S === R then map(M, S^0, {}) else map(M, S^0, phi, {});
 
@@ -272,6 +273,7 @@ basisHelper = (opts, lo, hi, M) -> (
         };
 
     -- the actual computation of the basis occurs here
+    if debugLevel > 1 then printerr("computing basis of module with ", toString numgens M, " generators");
     B := runHooks((basis, List, List, Module), (opts, lo, hi, M), Strategy => strategy);
 
     if B =!= null then liftBasis(M, phi, B, opts.Degree) else if strategy === null
@@ -320,7 +322,7 @@ algorithms#(basis, List, List, Module) = new MutableHashTable from {
 	G := degreeGroup(R := ring M);
 	if G == 0 or isFreeModule G then return null;
 	(S, phi, psi, p, f) := permuteDegreeGroup R;
-	B := psi map_S basisDefaultStrategy(opts, f lo, f hi, phi M);
+	B := psi map_S basisDefaultStrategy(opts, f lo, f hi, phi ** M);
 	L := positions(degrees source B, deg -> lo <= deg and deg <= hi);
 	raw submatrix(B, , L)),
     -- TODO: add separate strategies for skew commutative rings, vector spaces, and ZZ-modules
@@ -336,7 +338,7 @@ scan({Default, Torsion}, strategy ->
 -- returns the graded component of an object in a specific degree
 
 -- gives a map back to the coefficient ring
-residueMap = (cacheValue symbol residueMap) (R -> map(A := coefficientRing R, R, DegreeMap => d -> take(d, - degreeLength A)))
+residueMap = R -> R.cache.residueMap ??= map(A := coefficientRing R, R, DegreeMap => d -> take(d, - degreeLength A))
 
 -- TODO: document these
 part(ZZ,   Ring) :=

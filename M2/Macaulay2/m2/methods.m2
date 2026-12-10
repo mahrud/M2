@@ -287,7 +287,7 @@ setupMethods((), {
 gradedModule = method(Dispatch => Thing)
 
 assert = method()
-assert Thing := x -> assert' x
+assert Thing := x -> assert0 x
 
 use = method(Dispatch => Thing)
 use Thing := identity
@@ -359,7 +359,7 @@ map = method(
 
 setupMethods(Dispatch => Thing, {transpose} )
 setupMethods(TypicalValue => Boolean,
-     {isBorel, isWellDefined, isInjective, isSurjective, isUnit,
+     {isBorel, isInjective, isSurjective, isUnit,
       isSubset, isHomogeneous, isField
 	  })
 setupMethods(TypicalValue => ZZ, {
@@ -411,10 +411,9 @@ setupMethods(Dispatch => Thing, {max,min,directSum,vars})
 net = method(Dispatch => Thing, TypicalValue => Net)
 factor = method( Options => { } )
 
-cohomology = method( Options => { 
-	  Degree => 0		  -- for local cohomology and sheaf cohomology
-	  } )
-homology = method( Options => { } )
+-- TODO: rename Degree to DegreeLimit
+cohomology = method( Options => { Strategy => null, Degree => 0 } )
+homology   = method( Options => { Strategy => null } )
 
 width  = method(TypicalValue => ZZ)
 height = method(TypicalValue => ZZ)
@@ -456,7 +455,12 @@ dictionary Thing := x -> if hasAttribute(x,ReverseDictionary) then dictionary ge
 -----------------------------------------------------------------------------
 value = method()
 value Symbol := value Pseudocode := value'		    -- compiled code
-value String := x -> value' x
+ValueMutex = new Mutex
+value String := x -> (
+    lock ValueMutex;
+    v := value' x;
+    unlock ValueMutex;
+    v)
 value Nothing := x -> null
 -----------------------------------------------------------------------------
 
@@ -691,7 +695,7 @@ protect QuotientRingHook
 -----------------------------------------------------------------------------
 
 -- deprecated, but kept for backwards compatibility
-cacheValue = key -> f -> x -> ( try x.cache else x.cache = new CacheTable )#key ??= f(x)
+cacheValue = key -> f -> x -> ( x.cache ??= new CacheTable )#key ??= f(x)
 stashValue = key -> f -> x -> x#key ??= f(x)
 
 codeHelper#(functionBody (cacheValue null) null) = g -> {

@@ -1,4 +1,5 @@
 --		Copyright 1997-2002 by Daniel R. Grayson
+-- TODO: https://github.com/Macaulay2/M2/issues/640
 
 -- needs "modules.m2"
 -- needs "ringmap.m2"
@@ -229,6 +230,7 @@ formation GradedModule := M -> if M.cache.?formation then M.cache.formation
 
 directSum GradedModule := GradedModule => M -> directSum(1 : M)
 GradedModule.directSum = v -> (
+    if #v === 1 then return v#0;
      E := new GradedModule;
      rings := apply(v, ring);
      if not same rings

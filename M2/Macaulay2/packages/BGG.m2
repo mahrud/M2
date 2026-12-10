@@ -28,28 +28,63 @@ export {
      "projectiveProduct"
      }
 
+importFrom_Core { "concatCols", "inducedBasisMap" }
+
 symExt = method()
-symExt(Matrix, PolynomialRing) := Matrix => (m,E) ->(
-     ev := map(E,ring m,vars E);
-     mt := transpose jacobian m;
+symExt(Matrix, PolynomialRing) := Matrix => (m, E) -> (
+    -- given a linear presentation m of a module
+    -- (e.g. presentation truncate(regularity M, M))
+    -- this is a quick computation of a BGG differential
+    S := ring m;
+    ev := map(E, S, vars E);
+    -- because m has only linear entries, the jacobian
+    -- selects the variables that appear in the entries
+    mt := transpose jacobian m;
      jn := gens kernel mt;
-     q  := vars(ring m)**id_(target m);
-     ans:= transpose ev(q*jn);
+     q  := vars S ** id_(target m);
+     ans:= transpose ev(q * jn);
      --now correct the degrees:
+     -- TODO: need to twist be degrees of target of m
      map(E^{(rank target ans):1}, E^{(rank source ans):0}, 
          ans));
 
+///
+S = ZZ/32003[x_0..x_2];
+E = ZZ/32003[e_0..e_2, SkewCommutative=>true];
+M = coker matrix {{x_0^2, x_1^2}};
+m = presentation truncate(regularity M,M);
+M = coker matrix {{x_0},{x_0}}
+m = presentation M
+symExt(m,E)
+
+S = ZZ/32003[x_0..x_2];
+E = ZZ/32003[e_0..e_2, SkewCommutative=>true];
+M = coker matrix {{x_0^2, x_1^2, x_2^2}};
+bgg(1,M,E)
+bgg(2,M,E)
+///
+
 bgg = method()
-bgg(ZZ,Module,PolynomialRing) := Matrix => (i,M,E) ->(
-     S :=ring(M);
-     numvarsE := rank source vars E;
-     ev := map(E,S,vars E);
-     f0 := basis(i,M);
-     f1 := basis(i+1,M);
-     g := ((vars S)**f0)//f1;
-     b := (ev g)*((transpose vars E)**(ev source f0));
-     --correct the degrees (which are otherwise wrong in the transpose)
-     map(E^{(rank target b):i+1},E^{(rank source b):i}, b));
+bgg(ZZ, Module, PolynomialRing) := Matrix => (i, M, E) -> (
+    -- gives the map Hom(E, M_i) --> Hom(E, M_(i+1))
+    -- given by f -> [ e -> sum(x_i * f(e_i * e)) ]
+    -- where x_i and e_i are generators of S and E.
+    S := ring M;
+    ev := map(E, S, vars E);
+    -- TODO: there should be cached if we want
+    -- to compute the whole complex
+    f0 := basis(i, M);
+    f1 := basis(i+1, M);
+    -- the multiplication maps M_i --> M_(i+1)
+    -- TODO: compare speed with just g := (vars S ** f0) // f1;
+    g := concatCols apply(gens S,
+	x -> inducedBasisMap(image f1, image f0, x * id_M));
+    -- TODO: technically we need deg e_i = -1,
+    -- which would flip the signs here
+    src := E^{rank source f0 : i};
+    tar := E^{rank source f1 : i+1};
+    map(tar, src, matrix(ev ** g) * (transpose vars E ** src))
+    )
 
 tateResolution = method()
 tateResolution(Matrix, PolynomialRing, ZZ, ZZ) := Complex => (m,E,loDeg,hiDeg)->(
@@ -676,12 +711,12 @@ document {
 	  "E" => PolynomialRing => "exterior algebra"
 	  },
      Outputs => {
-	  Matrix => {"a matrix representing the map ",  TT "M_1 ** omega_E <-- M_0 ** omega_E"}  
+	  Matrix => {"a matrix representing the map $M_1 \\otimes \\omega_E \\gets M_0 \\otimes \\omega_E$"}
 	  },
      "This function takes as input a matrix ", TT "m", " with linear entries, which we think of as 
-     a presentation matrix for a positively graded ", TT "S", "-module ", TT "M", " matrix representing 
-     the map " , TT "M_1 ** omega_E <-- M_0 ** omega_E", " which is the first differential of 
-     the complex ", TT "R(M)",    ".", 
+     a presentation matrix for a positively graded ", TT "S", "-module ", TT "M", " and returns
+     the matrix representing the map $M_1 \\otimes \\omega_E \\gets M_0 \\otimes \\omega_E$,
+     where $\\omega_E = \\operatorname{Hom}(E, k)$. The result is the first differential of the complex ", TT "R(M)", ".",
      EXAMPLE lines ///
 	  S = ZZ/32003[x_0..x_2]; 
 	  E = ZZ/32003[e_0..e_2, SkewCommutative=>true];

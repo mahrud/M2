@@ -41,18 +41,18 @@ string(REPLACE ";" " " COMPILEFLAGS "${COMPILE_OPTIONS}")
 string(TOUPPER "${CMAKE_BUILD_TYPE}" BUILD_TYPE)
 
 # C compiler flags
-set(CFLAGS   "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_${BUILD_TYPE}}")
+string(STRIP "${CMAKE_C_FLAGS} ${CMAKE_C_FLAGS_${BUILD_TYPE}}" CFLAGS)
 
 # C++ compiler flags
-set(CXXFLAGS "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${BUILD_TYPE}}")
+string(STRIP "${CMAKE_CXX_FLAGS} ${CMAKE_CXX_FLAGS_${BUILD_TYPE}}" CXXFLAGS)
 
 # Linker flags
 string(REPLACE ";" " " LDFLAGS "${LINK_OPTIONS}")
 
 # SDK flags (CMake passes -isysroot to its own targets, but not to these)
 if(CMAKE_OSX_SYSROOT)
-  set(CFLAGS   "${CFLAGS} -isysroot ${CMAKE_OSX_SYSROOT}")
-  set(CXXFLAGS "${CXXFLAGS} -isysroot ${CMAKE_OSX_SYSROOT}")
+  string(STRIP "${CFLAGS} -isysroot ${CMAKE_OSX_SYSROOT}" CFLAGS)
+  string(STRIP "${CXXFLAGS} -isysroot ${CMAKE_OSX_SYSROOT}" CXXFLAGS)
   set(LDFLAGS  "${LDFLAGS} -isysroot ${CMAKE_OSX_SYSROOT}")
 endif()
 
@@ -290,6 +290,10 @@ _ADD_COMPONENT_DEPENDENCY(libraries mpfi "gmp;mpfr" MPFI_FOUND)
 
 
 # http://shoup.net/ntl
+# NTL's own DoConfig script forces NATIVE=off whenever the CXXFLAGS
+# it's given contain -march=/-mcpu=/-mtune=, so we use NATIVE=on
+# so NTL derives its own matching flags instead.
+string(REGEX REPLACE "-march=[^ ]*|-mcpu=[^ ]*|-mtune=[^ ]*" "" NTL_CXXFLAGS "${CXXFLAGS}")
 ExternalProject_Add(build-ntl
   URL               https://libntl.org/ntl-11.6.0.tar.gz
   URL_HASH          SHA256=bc0ef9aceb075a6a0673ac8d8f47d5f8458c72fe806e4468fbd5d3daff056182
@@ -300,13 +304,13 @@ ExternalProject_Add(build-ntl
   CONFIGURE_COMMAND cd src && ${CONFIGURE} PREFIX=${M2_HOST_PREFIX}
                       #-C --cache-file=${CONFIGURE_CACHE}
                       TUNE=generic
-                      NATIVE=off
+                      NATIVE=on
                       GMP_PREFIX=${GMP_ROOT}
                       SHARED=$<IF:$<BOOL:${BUILD_SHARED_LIBS}>,on,off>
                       NTL_STD_CXX14=on
                       NTL_NO_INIT_TRANS=on # TODO: still necessary?
                       CPPFLAGS=${CPPFLAGS} # TODO: add -DDEBUG if DEBUG
-                      CXXFLAGS=${CXXFLAGS}
+                      CXXFLAGS=${NTL_CXXFLAGS}
                       LDFLAGS=${LDFLAGS}
                       CXX=${CMAKE_CXX_COMPILER}
                       RANLIB=${CMAKE_RANLIB}
@@ -330,7 +334,7 @@ ExternalProject_Add_Step(build-ntl wizard
                       NTL_STD_CXX14=on
                       NTL_NO_INIT_TRANS=on # TODO: still necessary?
                       CPPFLAGS=${CPPFLAGS} # TODO: add -DDEBUG if DEBUG
-                      CXXFLAGS=${CXXFLAGS}
+                      CXXFLAGS=${NTL_CXXFLAGS}
                       LDFLAGS=${LDFLAGS}
                       CXX=${CMAKE_CXX_COMPILER}
                       RANLIB=${CMAKE_RANLIB}
@@ -449,6 +453,8 @@ ExternalProject_Add(build-frobby
                     -DCMAKE_MODULE_PATH=${CMAKE_SOURCE_DIR}/cmake
                     -DGMP_ROOT=${GMP_ROOT}
                     -DBUILD_SHARED_LIBS=${BUILD_SHARED_LIBS}
+		    # let's libfrobby.a be used by shared M2 engine library
+                    -DCMAKE_POSITION_INDEPENDENT_CODE=${BUILD_SHARED_LIBS}
                     -DCMAKE_BUILD_TYPE=${CMAKE_BUILD_TYPE}
                     -DBUILD_TESTING=OFF # FIXME: ${BUILD_TESTING}
                     -DCMAKE_CXX_COMPILER=${CMAKE_CXX_COMPILER}
@@ -1006,6 +1012,7 @@ ExternalProject_Add(build-normaliz
             COMMAND ${CONFIGURE} --prefix=${M2_HOST_PREFIX}
                       #-C --cache-file=${CONFIGURE_CACHE}
                       --disable-shared # TODO: for polymake --enable-shared
+                      --with-pic # let's libnormaliz.a be used by shared M2 engine library
                       --without-flint # ${FLINT_ROOT}
 		      --without-nauty
 		      --without-cocoalib

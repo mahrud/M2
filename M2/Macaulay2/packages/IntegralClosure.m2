@@ -10,6 +10,7 @@ newPackage(
     Headline => "integral closure",
     Keywords => {"Commutative Algebra"},
     PackageImports => { 
+        "FastMinors", -- for isDimAtMost or regularInCodimension
         "PrimaryDecomposition",  -- only used for an obscure "rad" function
         "ReesAlgebra" -- used for integral closure of an ideal
         },
@@ -88,7 +89,7 @@ idealInSingLocus Ring := Ideal => opts -> S -> (
      if member(StartWithOneMinor, opts.Strategy) then 
           t1 := timing (J := ideal nonzeroMinor(codim ideal S, jacobian S))
      else
-          t1 = timing (J = minors(codim ideal S, jacobian S));
+          t1 = timing (J = minors(codim ideal S, jacobian S, Strategy => Dynamic));
 
      if opts.Verbosity >= 1 then (
         << t1#0 << " sec #minors " << numgens J << "]" << endl;
@@ -653,8 +654,8 @@ fInIdeal = (f,I) -> (
 -- However, it first checks the less expensive S2 condition and then 
 -- checks R1.  
 
---isNormal = method()     
-isNormal(Ring) := Boolean => (R) -> (
+--isNormal = method()
+isNormal Ring := Boolean => R -> R.cache.isNormal ??= (
      -- 1 argument:  A ring - usually a quotient ring. 
      -- Return: A boolean value, true if the ring is normal and false
      -- otherwise. 
@@ -669,6 +670,8 @@ isNormal(Ring) := Boolean => (R) -> (
      if all(test, j -> (codim Ext^(j+n+1)(M,ring M)) >= j+n+3) 
      then ( 
 	  Jac := minors(n,jacobian R);
+          -- TODO: dim computes a gb for Jac, but using FastMinors
+          -- we can use isDimAtMost(dim R - 2, Jac, Verbose => true)
 	  d := dim Jac;
 	  if d < 0 then d = -infinity;
 	  dim R - d >=2)

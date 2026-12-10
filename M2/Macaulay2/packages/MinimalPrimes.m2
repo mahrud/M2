@@ -66,7 +66,17 @@ newPackage(
 -- .  Document minprimes, something about the strategies
 -- .  Export only the symbols we want
 
-export { "Hybrid", "minimalPrimes", "minprimes" => "minimalPrimes", "radical", "radicalContainment"}
+export {
+    "Hybrid",
+    "minimalPrimes",
+    "minprimes" => "minimalPrimes",
+    "radical",
+    "radicalContainment",
+    --
+    "decomposeMinors",
+    "InitialMinors",
+    "MinorsStrategy",
+    }
 
 importFrom_Core { "raw", "rawCharSeries", "rawGBContains", "rawRadical", "newMonomialIdeal" }
 importFrom_Core { "isComputationDone", "cacheComputation", "fetchComputation", "updateComputation", "cacheHit", "Context", "Computation" }
@@ -213,7 +223,8 @@ updateComputation(MinimalPrimesComputation, List) := List => options minimalPrim
 
 -- Helper for minimalPrimes and decompose
 minprimesHelper = (I, key, opts) -> (
-    if I == 1 then return {};
+    -- Note: avoid computing a gb right off the bat!!
+    -- if I == 1 then return {};
     J := first flattenRing I;
     if J == 0 then return {I};
     S := ring presentation ring J;
@@ -397,6 +408,132 @@ legacyMinimalPrimes = J -> (
 --------------------------------------------------------------------
 -- TODO: where should these go? Reduce redundancy
 
+--------------------------------------------------------------------
+-- Minimal primes of a determinantal ideal modulo an ideal
+--------------------------------------------------------------------
+
+-- Return null when the generic rank of M modulo P is less than k.
+-- Otherwise, return a representative modulo J of a k-minor which is nonzero modulo P.
+-- Since P is prime, its quotient is a domain, and rank profiles over its
+-- fraction field give a certificate without constructing all k-minors.
+-- The determinant itself is computed in R/J to reduce intermediate expressions;
+-- its lift differs from the corresponding minor over R by an element of J.
+determinantalWitness = (k, M, M', P, minorsStrategy) -> (
+    R := ring M;
+    B := quotient P;
+    kk := coefficientRing B; -- TODO: ultimate
+    -- The random point below lies in the ambient affine space, not on V(P), so
+    -- its rank profile carries no information about P: it names the first k
+    -- independent rows and columns and hence keeps proposing the same minor.
+    -- Treat it only as a cheap first guess, and fall through to an exact search.
+    for ctr to 10 do (
+        -- this is not the same as working over the
+        -- fraction field, but it is much, much faster!
+        ev := map(kk, B, random(kk^1, kk^(numgens B)));
+        Mk := ev M;
+        --
+        rows := rowRankProfile mutableMatrix Mk;
+        if #rows < k then continue;
+        rows = take(rows, k);
+        --
+        cols := columnRankProfile mutableMatrix Mk^rows;
+        if #cols < k then continue;
+        cols = take(cols, k);
+        --
+        witness := det(submatrix(M', rows, cols), Strategy => minorsStrategy);
+        if witness == 0 then continue;
+        -- note: the witness has to be nonzero modulo P, not merely modulo J.
+        -- The random point above is a point of the ambient affine space rather
+        -- than of V(P), so the rank profile it yields can name a minor that
+        -- happens to lie in P; returning that one makes P + witness == P and
+        -- decomposeMinors below loops forever re-refining the same branch.
+        witness = lift(witness, R);
+        if witness % P == 0 then continue;
+        return witness);
+    -- Exact search over k-subsets.  Returning null here means every k-minor of
+    -- M lies in P, which is exactly the certification condition; anything less
+    -- than an exhaustive check can certify a branch that is not yet final.
+    for rows in subsets(numRows M, k) do
+    for cols in subsets(numColumns M, k) do (
+        witness := det(submatrix(M', rows, cols), Strategy => minorsStrategy);
+        if witness == 0 then continue;
+        witness = lift(witness, R);
+        if witness % P != 0 then return witness);
+    null)
+
+decomposeMinors = method(
+    Options => {
+	Verbosity              => 0,
+	Strategy               => null,
+	InitialMinors          => 0,
+	MinorsStrategy         => null,
+	"SquarefreeFactorSize" => 1
+	}
+    )
+
+-- Compute Min(J + I_k(M)) without first constructing I_k(M).  Starting from
+-- J and a small optional seed, decompose the current approximation.  A minimal
+-- prime P is final exactly when rank(M mod P) < k.  Otherwise a nonzero k-minor
+-- modulo P strictly refines the approximation without removing any component
+-- of the desired determinantal locus.
+-- TODO: integrate with FastMinors
+decomposeMinors(ZZ, Matrix)        := List => opts -> (k, M)    -> decomposeMinors(k, M, ideal 0_(ring M))
+decomposeMinors(ZZ, Matrix, Ideal) := List => opts -> (k, M, J) -> (
+    if k <= 0 then return {};
+
+    R := ring M;
+    if ring J =!= R then
+	error "decomposeMinors: expected the matrix and ideal to have the same ring";
+    if not instance(opts.InitialMinors, ZZ) or opts.InitialMinors < 0 then
+	error "decomposeMinors: expected InitialMinors to be a nonnegative integer";
+
+    decompose' := I -> decompose(I,
+        -- TODO: would CodimensionLimit be useful?
+	Verbosity              => opts.Verbosity,
+	Strategy               => "Legacy",
+	MinimalGenerators      => false,
+	"SquarefreeFactorSize" => opts#"SquarefreeFactorSize");
+
+    if k > min(numRows M, numColumns M) then return decompose' J;
+
+    A := quotient J;
+    M' := sub(M, A);
+    seed := if opts.InitialMinors == 0
+    then ideal 0_R else ideal lift(
+	gens minors(k, M',
+	    Limit    => opts.InitialMinors,
+	    Strategy => opts.MinorsStrategy), R);
+    pending := {J};  -- branches still containing false components
+    certified := {}; -- primes on which the generic rank is below k
+    iteration := 0;
+
+    while #pending > 0 do (
+	iteration = iteration + 1;
+	current := first pending;
+	pending = drop(pending, 1);
+	if opts.Verbosity >= 1 then printerr(
+	    "decomposeMinors: branch ", toString iteration,
+	    ", decomposing an ideal with ", toString numgens current,
+	    " generators; ", toString(#pending), " branches pending");
+	candidates := decompose' current;
+	numCertified := 0;
+
+	for P in candidates do (
+	    witness := determinantalWitness(k, M, M', P, opts.MinorsStrategy);
+	    if witness === null then (
+		certified = append(certified, P);
+		numCertified = numCertified + 1)
+	    else
+		-- Refining P alone avoids decomposing completed components again.
+		pending = append(pending, P + witness));
+
+	if opts.Verbosity >= 1 then printerr(
+	    "decomposeMinors: certified ", toString numCertified,
+	    " of ", toString(#candidates), " candidate components")
+	);
+
+    if #certified == 0 then {} else selectMinimalIdeals certified)
+
 ----------------------------------------------
 -- Factorization and fraction field helper routines
 ----------------------------------------------
@@ -425,10 +562,31 @@ mySat = (I, f) -> saturate(I, last \ factors f)
 --addHook((saturate, Ideal, RingElement), (opts, I, f) -> saturate(I, last \ factors f, opts), Strategy => Factorization)
 
 -- needs documentation
+-- Note: this is locked because it is the single funnel for every Factory call
+-- made on the default path (via monicUniqueFactors, mySat, findElementThatFactors,
+-- squarefreeGenerators, splitLexGB), and Factory is not thread-safe: enter_factory
+-- in e/interface/factory.cpp mutates process-global switches with no lock of its own.
+-- Calling 'factor' from several tasks at once hangs or returns wrong answers, even
+-- within a single characteristic. Compare makeMonomialOrdering in m2/engine.m2.
+-- Factory is only 1-9% of the running time, so serializing it here is nearly free.
+-- Caveat: this does NOT cover arithmetic over kk(basevars)[fibervars], which reaches
+-- Factory through rawGCDRingElement inside e/rings/frac.cpp; see parallelStrategies.
 factors = method()
-factors RingElement := (F) -> (
+factors RingElement := lock((F) -> (
     R := ring F;
     if F == 0 then return {(1,F)};
+    -- Results are memoized per ring: on the default path 96% of the calls repeat an
+    -- argument that was already factored, because monicUniqueFactors re-reduces the
+    -- nonzerodivisor and inverted lists of every annotated ideal it constructs and those
+    -- lists grow by appending.  On the QQ example in the end-- section this turns 705
+    -- calls into 26 factorizations, and on gonnet 134 into 24.  The memo lives in the
+    -- ring's cache, so it is collected along with the ring.  The setAmbientField side
+    -- effect below is not lost: the first call in a given ring always runs the body and
+    -- sets R.toAmbientField, after which every later call takes the first branch anyway.
+    if not R.?cache then R.cache = new CacheTable;
+    memo := R.cache#"MinimalPrimes$factors" ??= new MutableHashTable;
+    if memo#?F then return memo#F;
+    Forig := F; -- F is reassigned below, but the memo is keyed on the original
     facs := if R.?toAmbientField then (
         F = R.toAmbientField F;
         RU := ring numerator F;
@@ -449,14 +607,15 @@ factors RingElement := (F) -> (
         )
     else (
         RU = ring F;
+        -- TODO: is this parallelized?
         factor F
         );
     facs = facs//toList/toList; -- elements of facs: {factor, multiplicity}
     facs = select(facs, z -> ring first z === RU);
     facs = apply(#facs, i -> (facs#i#1, (1/leadCoefficient facs#i#0) * facs#i#0 ));
     facs = select(facs, (n,f) -> # support f =!= 0);
-    if R.?toAmbientField then apply(facs, (r,g) -> (r, R.fromAmbientField g)) else facs
-    )
+    memo#Forig = if R.?toAmbientField then apply(facs, (r,g) -> (r, R.fromAmbientField g)) else facs
+    ))
 
 makeFiberRings = method()
 makeFiberRings List       :=  basevars    -> (

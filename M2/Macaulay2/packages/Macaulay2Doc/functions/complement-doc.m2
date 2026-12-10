@@ -7,5 +7,5 @@ document {
     TT "complement f", " -- for a matrix ", TT "f", ", return a map ", TT "g", " with the same
     target whose columns are minimal generators for the cokernel of ", TT "f", ".",
     PARA{},
-    "The map ", TT "f", " must be homogeneous."
+    "The map ", TT "f", " must be homogeneous unless its ring is a field."
 }

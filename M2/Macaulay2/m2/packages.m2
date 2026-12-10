@@ -76,6 +76,7 @@ if notify then stderr << "--loading configuration for package \"PKG\" from file 
 -----------------------------------------------------------------------------
 
 warn0 := (sym, front, behind, syns) -> (
+    return;
     -- just for debugging:
     -- error("symbol ", format sym, " in ", toString behind, " is shadowed by a symbol in ", toString front);
     printerr("warning: symbol ", format toString sym, " in ", toString behind,
@@ -225,7 +226,7 @@ needsPackage String  := opts -> pkgname -> (
     and instance(pkg := value PackageDictionary#pkgname, Package)
     and (opts.FileName === null or
 	realpath opts.FileName == realpath pkg#"source file")
-    and pkg.PackageIsLoaded
+    -- and pkg.PackageIsLoaded
     then (
 	if any(packageFiles pkg, file -> fileTime file > filesLoaded#file)
 	then loadPackage(pkgname, opts ++ {Reload => true})

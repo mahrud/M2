@@ -128,17 +128,21 @@ presentation Module := Matrix => M -> M.cache.presentation ??= (
 -- TODO: simplify this caching system
 hasMinPres = M -> any(select(keys M.cache, Option), o -> o#0 === symbol minimalPresentation)
 
-minimalPresentation(Module) := prune(Module) := Module => opts -> (cacheValue (symbol minimalPresentation => opts)) (M -> (
-	  if isFreeModule M then (
-	       M.cache.pruningMap = id_M;
-	       return M);
+minimalPresentation Module := prune Module := Module => opts -> M -> M.cache.minimalPresentation ??= (
+    if M.cache.?pruningMap or isFreeModule M then return (
+	-- create a new but identical module
+	N := subquotient(, presentation M);
+	-- so we don't overwrite an existing pruning map
+	N.cache.pruningMap = map(M, N, raw generators M);
+	M.cache.minimalPresentation = N);
+    --
 	  homog := isHomogeneous M;
 	  if debugLevel > 0 and homog then pushvar(symbol flagInhomogeneity,true);
 	  C := runHooks((minimalPresentation, Module), (opts, M));
 	  if debugLevel > 0 and homog then popvar symbol flagInhomogeneity;
-	  if C =!= null then return C;
+	  if C =!= null then C else
 	  error "minimalPresentation: internal error: no method for this type of module"
-	  ))
+    )
 
 addHook((minimalPresentation, Module), Strategy => Default, (opts, M) -> (
 	  -- we try to handle any module here, without any information about the ring
@@ -164,7 +168,7 @@ addHook((minimalPresentation, Module), Strategy => Default, (opts, M) -> (
 	  N.cache.pruningMap = map(M,N,submatrix'(id_(cover M),rows));
 	  break N))
 
-addHook((minimalPresentation, Module), (opts, M) -> (
+addHook((minimalPresentation, Module), Strategy => Homogeneous, (opts, M) -> (
      	  R := ring M;
 	  if (isAffineRing R and isHomogeneous M) or (R.?SkewCommutative and isAffineRing coefficientRing R and isHomogeneous M) then (
 	       f := presentation M;
@@ -173,7 +177,7 @@ addHook((minimalPresentation, Module), (opts, M) -> (
 	       N.cache.pruningMap = map(M,N,g);
 	       break N)))
 
-addHook((minimalPresentation, Module), (opts, M) -> (
+addHook((minimalPresentation, Module), Strategy => ZZ, (opts, M) -> (
      	  R := ring M;
 	  if R === ZZ then (
 	       f := presentation M;

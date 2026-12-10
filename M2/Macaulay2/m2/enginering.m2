@@ -61,31 +61,16 @@ makepromoter = memoize (
 		    )
 	       ))
 
-basicPromoteModule = (M,R,p) -> (
-     N := R^(p minus degrees M);
-     if M.cache.?components then N.cache.components = apply(M.cache.components, M -> basicPromoteModule(M,R,p)); -- lift the direct summands, too
-     N)
+-- TODO: should this just call multiplePromoteModule(M,{R,p})?
+basicLiftModule =
+basicPromoteModule = (M,R,p) -> directSum apply(components M, N -> R^(p minus degrees N))
 
-basicLiftModule = (M,R,p) -> (
-     N := R^(p minus degrees M);
-     if M.cache.?components then N.cache.components = apply(M.cache.components, M -> basicLiftModule(M,R,p)); -- lift the direct summands, too
-     N)
-
-multipleLiftModule = (M,v) -> (
-     dM := - degrees M;
-     local S;
-     scan(v, (R,p) -> (S,dM) = (R,p dM));
-     N := S^dM;
-     if M.cache.?components then N.cache.components = apply(M.cache.components, M -> multipleLiftModule(M,v)); -- lift the direct summands, too
-     N)
-
-multiplePromoteModule = (M,v) -> (
-     dM := - degrees M;
-     local S;
-     scan(v, (R,p) -> (S,dM) = (R,p dM));
-     N := S^dM;
-     if M.cache.?components then N.cache.components = apply(M.cache.components, M -> multiplePromoteModule(M,v)); -- lift the direct summands, too
-     N)
+multipleLiftModule =
+multiplePromoteModule = (M,v) -> directSum apply(components M, N -> (
+     S := first last v;
+     degs := - degrees N;
+     scan(v, (R, p) -> degs = p degs);
+     S^degs))
 
 basicPromoteMatrix = (m,R,p) -> (
      F := basicPromoteModule(target m,R,p);
@@ -98,8 +83,7 @@ multiplePromoteMatrix = (m,v) -> (
      G := source m;
      dG := - degrees G;
      m = raw m;
-     local S;
-     scan(v, (R,p) -> ( S = R; dF = p dF; dG = p dG; m = rawPromote((raw R)^dF, m)));
+     scan(v, (R,p) -> ( dF = p dF; dG = p dG; m = rawPromote((raw R)^dF, m)));
      map(multiplePromoteModule(F,v),multiplePromoteModule(G,v),m))
 
 basicLiftMatrix = opts -> (m,R,p) -> (
@@ -115,9 +99,7 @@ multipleLiftMatrix = opts -> (m,v) -> (
      dF := - degrees F;
      dG := - degrees G;
      m = raw m;
-     local S;
      scan(v, (R,p) -> ( 
-	       S = R; 
 	       dF = p dF; 
 	       m = rawLift((raw R)^dF, m);		    -- lift as raw matrices to avoid making many intermediate free modules
 	       if m === null then break;
@@ -129,7 +111,7 @@ multipleLiftMatrix = opts -> (m,v) -> (
 basicPromoteMutableMatrix = (m,R) -> map(R, rawPromote(raw R, raw m))
 multiplePromoteMutableMatrix = (m,v) -> (
      m = raw m;
-     scan(v, B -> m = rawPromote(raw B, raw m));
+     scan(v, B -> m = rawPromote(raw B, m));
      map(v#-1, m))
 
 basicLiftMutableMatrix = opts -> (m,R) -> (
@@ -179,7 +161,7 @@ commonEngineRingInitializations = (F) -> (
 	       if i == n-1 then (
 		    promoter := promoters#n;
 		    lifter := lifters#n;
-	       	    promote(Aclass,F) := (
+		    promote(Aclass,F) := promote(A,F) := (
 			 if ancestor(Number, A) 
 		    	 then (n,R) -> new R from rawFromNumber(raw R,n)
 	       	    	 else basicPromote);
@@ -200,7 +182,7 @@ commonEngineRingInitializations = (F) -> (
 		    liftDegreesChain    := reverse take(lifters, {i+1,n});
 		    promoteRingsAndDegreesChain := apply(promoteChain, promoteDegreesChain, identity);
 		    liftRingsAndDegreesChain    := apply(liftChain   , liftDegreesChain   , identity);
-	       	    promote(Aclass,F) := (
+		    promote(Aclass,F) := promote(A,F) := (
 			 if ancestor(Number, A)
 		    	 then (n,R) -> new R from rawFromNumber(raw R,n)
 	       	    	 else (a,F) -> multiplePromote(a, promoteChain));

@@ -79,14 +79,11 @@ heft QuotientRing   := R -> heft ambient R
 poincare = method(TypicalValue => RingElement)
 poincare Ring   := R -> poincare module R
 poincare Ideal  := I -> poincare comodule I
-poincare Module := M -> (
-    computation := (cacheValue symbol poincare) (M -> runHooks((poincare, Module), M));
-    if (P := computation M) =!= null then return P;
-    error("no applicable strategy for computing poincare over ", toString ring M))
-
--- Use that the Poincare polynomial of a subquotient module M is the difference of the Poincare polynomials of two quotients.
--- This avoids having to find a presentation of M (unless that has already been done).
-addHook((poincare, Module), Strategy => Default, M -> (
+poincare Module := M -> M.cache.poincare ??= tryHooks((poincare, Module), M,
+    M -> (
+	-- Use that the Poincare polynomial of a subquotient module M is the
+	-- difference of the Poincare polynomials of two quotients.
+	-- This avoids having to find a presentation of M (unless it is cached).
         hf := if hasMinPres M then
                   rawHilbert raw leadTerm gb relations minimalPresentation M
               -- We cannot just call "poincare minimalPresentation M", because there are cases (such as M free)
@@ -123,12 +120,8 @@ dim Module := M -> if (c := codim M) === infinity then -1 else dim ring M - c
 
 degree Ring   := R -> degree module R
 degree Ideal  := I -> degree comodule I
-degree Module := M -> (
-    computation := (cacheValue symbol degree) (M -> runHooks((degree, Module), M));
-    if (d := computation M) =!= null then return d;
-    error("no applicable strategy for computing degree of modules over ", toString ring M))
-
-addHook((degree, Module), Strategy => Default, M -> (
+degree Module := M -> M.cache.degree ??= tryHooks((degree, Module), M,
+    M -> (
 	R := ring M;
 	if (hft := heft R) === null then error "degree: no heft vector defined";
 	T := degreesRing 1;
@@ -147,24 +140,16 @@ addHook((degree, Module), Strategy => Default, M -> (
 
 multidegree Ring   := R -> multidegree module R
 multidegree Ideal  := I -> multidegree comodule I
-multidegree Module := M -> (
-    computation := (cacheValue symbol multidegree) (M -> runHooks((multidegree, Module), M));
-    if (d := computation M) =!= null then return d;
-    error("no applicable strategy for computing multidegree of modules over ", toString ring M))
-
-addHook((multidegree, Module), Strategy => Default, M -> (
+multidegree Module := M -> M.cache.multidegree ??= tryHooks((multidegree, Module), M,
+    M -> (
     A := degreesRing ring M;
-    if (c := codim M) === infinity then return 0_A;
-    onem := map(A, A, apply(generators A, t -> 1 - t));
-    part(c, numgens A:1, onem numerator poincare M))
-    )
+    if (c := codim M) === infinity then 0_A else (
+	onem := map(A, A, apply(generators A, t -> 1 - t));
+	part(c, numgens A:1, onem numerator poincare M))
+    ))
 
-length Module := ZZ => M -> (
-    computation := (cacheValue symbol length) (M -> runHooks((length, Module), M));
-    if (n := computation M) =!= null then return n;
-    error("no applicable strategy for computing length of modules over ", toString ring M))
-
-addHook((length, Module), Strategy => Default, M -> (
+length Module := ZZ => M -> M.cache.length ??= tryHooks((length, Module), M,
+    M -> (
     if not isHomogeneous M then notImplemented();
     if dim M > 0 then infinity else degree M))
 
@@ -189,6 +174,17 @@ projectiveHilbertPolynomial(ZZ, ZZ) := memoize(
 	then apply(min(-d+1, n+1), j -> n-j => (-1)^j * binomial(-d, j))
 	else apply(n+1, j -> n-j => binomial(d-1+j, j))))
 
+-- Translate an integer-valued polynomial in Q[i] to a ProjectiveHilbertPolynomial.
+projectiveHilbertPolynomial RingElement := ProjectiveHilbertPolynomial => p -> (
+    if p == 0 then return new ProjectiveHilbertPolynomial from {};
+    -- TODO: change to allow multigraded hilbert polynomials
+    n := first degree p; -- Here "degree p" would be of the form {n}.
+    i := (ring p)_0;
+    c := coefficient(i^n, p);
+    lift(c * n!, ZZ) * projectiveHilbertPolynomial(n, 0) + if n == 0 then 0 else (
+	-- if n > 0 recurse to p - c * (i+1)(i+2)...(i+n) in QQ[i]
+	projectiveHilbertPolynomial(p - c * product(n, k -> i + k + 1))))
+
 -- arithmetic ops
 -- TODO: how can we abstract away this section?
 P0 := projectiveHilbertPolynomial 0
@@ -205,6 +201,10 @@ ProjectiveHilbertPolynomial - ZZ := ProjectiveHilbertPolynomial => (h, n) -> h -
 ZZ - ProjectiveHilbertPolynomial := ProjectiveHilbertPolynomial => (n, h) -> -h + n * P0
 ProjectiveHilbertPolynomial == ZZ := Boolean => (h, n) -> h === n * P0
 ZZ == ProjectiveHilbertPolynomial := Boolean => (n, h) -> h === n * P0
+
+-- so we can compare projective and non-projective Hilbert polynomials
+ProjectiveHilbertPolynomial == RingElement := (p, q) -> p == projectiveHilbertPolynomial q
+RingElement == ProjectiveHilbertPolynomial := (p, q) -> projectiveHilbertPolynomial p == q
 
 -- evaluation
 ProjectiveHilbertPolynomial ZZ := (P, i) -> sum(pairs P, (n, c) -> c * binomial(n + i, n))
@@ -256,7 +256,8 @@ addHook((hilbertPolynomial, Module), Strategy => Default, (opts, M) -> (
 -----------------------------------------------------------------------------
 
 euler Ring   := R -> euler module R
-euler Module := M -> euler hilbertPolynomial M
+euler Module := M -> tryHooks((euler, Module), M,
+    M -> euler hilbertPolynomial M)
 
 eulers Ring   := R -> eulers module R
 eulers Module := M -> (

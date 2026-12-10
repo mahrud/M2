@@ -40,6 +40,8 @@ newRing QuotientRing := opts -> R -> (
 -----------------------------
 -- tensor product of rings --
 -----------------------------
+-- TODO: implement for towers of rings
+-- TODO: support passing a base ring
 
 -- made a method and documented elsewhere.
 Ring ** Ring := Ring => (R,S) -> tensor(R,S)
@@ -90,11 +92,12 @@ tensor(QuotientRing,   QuotientRing) := monoidTensorDefaults >> optns -> (R, S) 
 -------------------------
 -- Graph of a ring map --
 -------------------------
+-- TODO: should work over ZZ
 
 graphIdeal = method( Options => apply( {MonomialOrder, MonomialSize, VariableBaseName}, o -> o => monoidDefaults#o ))
 graphRing = method( Options => options graphIdeal )
 
-graphIdeal RingMap := Ideal => opts -> (cacheValue (symbol graphIdeal => opts)) ((f) -> (
+graphIdeal RingMap := Ideal => opts -> f -> f.cache#(symbol graphIdeal => opts) ??= ((
      -- return the ideal in the tensor product of the graph of f.
      -- if f is graded, then set the degrees correctly in the tensor ring.
      -- return the ideal (y_i - f_i : all i) in this ring.
@@ -198,7 +201,7 @@ flattenRing Ring := opts -> R -> (
      if k === R or k === null and (R.?isBasic or isField R) then flatCoerce(R,resultTemplate,triv R)
      else unable())
 
-flattenRing GaloisField := opts -> (cacheValue (symbol flattenRing => opts)) (F -> (
+flattenRing GaloisField := opts -> F -> F.cache#(symbol flattenRing => opts) ??= ((
      resultTemplate := preprocessResultTemplate(1:Ring, opts.Result);
      A := ambient F;
      (X,p,q) := flattenRing(A, opts, Result => (resultTemplate#0,,));
@@ -209,20 +212,21 @@ flatQuotient := method()
 flatQuotient(Ring,Ideal) := (R,I) -> R/I
 flatQuotient(QuotientRing,Ideal) := (R,I) -> flatQuotient(ambient R,lift(I,ambient R))
 
-flattenRing Ideal := opts -> (cacheValue (symbol flattenRing => opts)) (J -> (
+flattenRing Ideal := opts -> J -> J.cache#(symbol flattenRing => opts) ??= ((
      	  resultTemplate := preprocessResultTemplate(1:Ideal, opts.Result);
 	  R := ring J;
 	  (I,p,q) := flattenRing(R,opts,Result => (Ideal,,));
 	  I = if ring I === R then J else I + p J;
 	  flatCoerce(ring J, resultTemplate,(I,p,q))))
 
-flattenRing QuotientRing := opts -> (cacheValue (symbol flattenRing => opts)) (R -> (
+flattenRing QuotientRing := opts -> R -> R.cache#(symbol flattenRing => opts) ??= ((
      	  resultTemplate := preprocessResultTemplate(1:Ring, opts.Result);
 	  if instance(ambient R, PolynomialRing) and (
 	       k := coefficientRing R;
 	       opts.CoefficientRing === null and (isField k or k.?isBasic)
 	       or opts.CoefficientRing === k
 	       )
+	  -- FIXME: return escapes ??=
 	  then return flatCoerce(R, resultTemplate,triv R);
 	  J := ideal presentation R;
 	  A := ring J;
@@ -232,7 +236,7 @@ flattenRing QuotientRing := opts -> (cacheValue (symbol flattenRing => opts)) (R
 	  q = map(R, source q, promote(matrix q,R));
 	  r := flatCoerce(R, resultTemplate,(I,p,q))))
 
-flattenRing PolynomialRing := opts -> (cacheValue (symbol flattenRing => opts)) (R -> (
+flattenRing PolynomialRing := opts -> R -> R.cache#(symbol flattenRing => opts) ??= ((
      resultTemplate := preprocessResultTemplate(1:Ring, opts.Result);
      if instance(resultTemplate,VisibleList) then apply(resultTemplate,x -> if x === null then Thing else x);
      A := coefficientRing R;
@@ -241,6 +245,7 @@ flattenRing PolynomialRing := opts -> (cacheValue (symbol flattenRing => opts)) 
      M := monoid R;
      n2 := numgens M;
      if opts.CoefficientRing === A or opts.CoefficientRing === null and (isField A or A.?isBasic)
+     -- FIXME: return escapes ??=
      then return flatCoerce(R, resultTemplate,triv R);
      (I,p,q) := flattenRing(A, opts, Result => (Ideal,,));
      S := ring I;
@@ -256,13 +261,14 @@ flattenRing PolynomialRing := opts -> (cacheValue (symbol flattenRing => opts)) 
      (p,q) = (map(T,R, vars T), map(R,T, vars R | promote(matrix q,R)));
      r := flatCoerce(R, resultTemplate,(I',p,q))))
 
-isWellDefined RingMap := f -> (
+isWellDefined RingMap := f -> assert'(
      R := source f;
      (S,p,q) := flattenRing(R,Result=>3);
      T := ambient S;
      I := ideal S;
      g := f * q * map(S,T);
-     g I == 0)
+     g I == 0,
+     "the ring map is not well-defined")
 
 -- Local Variables:
 -- compile-command: "make -C $M2BUILDDIR/Macaulay2/m2 "

@@ -264,6 +264,7 @@ basisHelper = (opts, lo, hi, M) -> (
     if not all(hi, i -> instance(i, ZZ)) then error("expected a list of integers: ", toString hi);
 
     -- e.g., basis(4, 2, QQ[x])
+    -- FIXME: this needs to account for negatively graded rings
     if #hi == 1 and #lo == 1 and hi - lo < {0}
     then return if S === R then map(M, S^0, {}) else map(M, S^0, phi, {});
 
@@ -336,7 +337,7 @@ scan({Default, Torsion}, strategy ->
 -- returns the graded component of an object in a specific degree
 
 -- gives a map back to the coefficient ring
-residueMap = (cacheValue symbol residueMap) (R -> map(A := coefficientRing R, R, DegreeMap => d -> take(d, - degreeLength A)))
+residueMap = R -> R.cache.residueMap ??= map(A := coefficientRing R, R, DegreeMap => d -> take(d, - degreeLength A))
 
 -- TODO: document these
 part(ZZ,   Ring) :=

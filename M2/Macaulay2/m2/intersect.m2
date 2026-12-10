@@ -17,7 +17,7 @@ algorithms := new MutableHashTable from {}
 -- TODO: can this be simplified using newRing?
 -- also used in Saturation package
 eliminationInfo = method()
-eliminationInfo Ring := (cacheValue symbol eliminationInfo) (R -> (
+eliminationInfo Ring := R -> R.cache.eliminationInfo ??= ((
 	X := local X;
 	n := numgens R;
 	R1 := (coefficientRing R)[X_0..X_n, MonomialOrder => Eliminate 1, MonomialSize => 16];
@@ -43,6 +43,10 @@ intersect Sequence := true >> opts -> L -> (
 	func := lookup(symbol intersect, type); -- e.g. Module.intersect
 	if func =!= null then return func(opts, L));
     intersect(opts, new VisibleList from L))
+
+-- for intersecting a list of lists
+-- FIXME: why is this failing for {{1}}?
+List.intersect = {} >> o -> L -> toList intersect apply(L, set)
 
 -----------------------------------------------------------------------------
 -- Intersection of ideals and modules

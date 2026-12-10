@@ -18,8 +18,8 @@ typedef DMat<M2::ARingCC> DMatCC;
 /* MES, On my mac, 10.12.4, lapack include file is at
   /System/Library/Frameworks/Accelerate.framework/Versions/A/Frameworks/vecLib.framework/Versions/A/Headers/clapack.h
 */
-#ifndef _MKL_LAPACK_H_
 extern "C" {
+#ifndef _MKL_LAPACK_H_
 int dgesv_(int *n,      // number of rows in A
            int *nrhs,   // number of right hand sides
            double *a,   // n by n matrix A, on exit L&U from A=PLU
@@ -400,9 +400,8 @@ void cblas_zgemm(
     const void *beta,   // scalar bet
     void *C,            // matrix C; on output, alphaAB+betaC
     const int ldc);     // rows of C
-};
-
 #endif /* __MKL_CBLAS_H__ */
+}
 
 class Lapack
 {

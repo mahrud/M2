@@ -17,8 +17,8 @@ if HomologicalAlgebraPackage =!= "Complexes" then (
     )
 
 -- TODO: should this also check that the variety is finite type over the field?
-checkVariety := (X, F) -> (
-    if not X === variety F     then error "expected coherent sheaf over the same variety";
+checkVariety = (X, F) -> (
+    if X =!= variety F         then error "expected the same variety";
     if not isAffineRing ring X then error "expected a variety defined over a field";
     )
 
@@ -45,26 +45,26 @@ protect TorsionFreeMap
 -- We always simplify at least to M/M_tors, and if an even "better" module has been cached, we return that.
 -- The module N can be obtained by "target torsionFreeMap F".
 torsionFreeMap = F -> (
-    M := module F;
-    R := ring M;
-    if F.cache.?SaturationMap  then F.cache.SaturationMap  else
-    if F.cache.?TorsionFreeMap then F.cache.TorsionFreeMap else (
-	N0 := killLocalH0 M;
-	N := minimalPresentation N0;
-	F.cache.TorsionFreeLift = minimalPresentation liftModule N;
-	F.cache.TorsionFreeMap = inverse N.cache.pruningMap * inducedMap(N0, M)
-	)
-    )
+    if F.cache.?SaturationMap then return F.cache.SaturationMap;
+    F.cache.TorsionFreeMap ??= (
+        M := module F;
+        N0 := killLocalH0 M;
+        N := minimalPresentation N0;
+        quot := inducedMap(N0, M);
+        -- Pruning the lifted module may replace the incoming map on N.
+        if N =!= N0 then (
+            p := N.cache.pruningMap;
+            if source p === N and target p === N0 then quot = inverse p * quot
+            else N = N0);
+        F.cache.TorsionFreeLift = minimalPresentation liftModule N;
+        quot))
 
 torsionFreeLift = F -> (
-    M := module F;
-    if F.cache.?SaturatedLift   then F.cache.SaturatedLift   else
-    if F.cache.?TorsionFreeLift then F.cache.TorsionFreeLift else (
-	N0 := killLocalH0 M;
-	N := minimalPresentation N0;
-	F.cache.TorsionFreeMap = inverse N.cache.pruningMap * inducedMap(N0, M);
-	F.cache.TorsionFreeLift = minimalPresentation liftModule N)
-    )
+    if F.cache.?SaturatedLift then return F.cache.SaturatedLift;
+    if not F.cache.?TorsionFreeLift then (
+        q := torsionFreeMap F;
+        F.cache.TorsionFreeLift ??= minimalPresentation liftModule target q);
+    F.cache.TorsionFreeLift)
 
 -- This function "twistedGlobalSectionsModule" returns a sequence (b0, b1, M0) as output,
 -- meaning that M0 is a module that maps to HH^0(X, F(*)),
@@ -173,6 +173,16 @@ twistedGlobalSectionsModule = (F, bound) -> (
     if complete then (-infinity, -infinity, G)
     else (bound, bound, G))
 
+-- A map on sections uses the comparison into precisely this presentation.
+-- Asking for more twists later can replace the most recent saturation map.
+projectiveSectionsAt := (F, bound) -> (
+    key := (SaturationMap, bound);
+    if F.cache#?key then return target F.cache#key;
+    (b0, b1, G) := twistedGlobalSectionsModule(F, bound);
+    G.cache.interval = ({b0}, {b1});
+    F.cache#key = F.cache.SaturationMap;
+    G)
+
 -----------------------------------------------------------------------------
 -- cohomology
 -----------------------------------------------------------------------------
@@ -206,6 +216,7 @@ cohomology(ZZ, ProjectiveVariety, SumOfTwists) := Module => opts -> (p, X, S) ->
     verboseLog := if debugLevel > 0 then printerr else identity;
     --
     (F, bound) := (S#0, S#1#0); -- S = F(>=bound)
+    if p === 0 and (strategy === null or strategy === Default) then return projectiveSectionsAt(F, bound);
     -- check if F is a twist of another coherent sheaf
     -- and concentrate cached info in the base twist
     if F.cache.?BaseTwist then (
@@ -329,7 +340,7 @@ cohomologyByExtensions = (opts, p, X, F, bound) -> (
     else maxdeg  + 1 - w - bound;
     --
     output := null;
-    -- We need a homogeneous S-ideal Bp whic is concentrated in degrees at least j
+    -- We need a homogeneous S-ideal Bp which is concentrated in degrees at least j
     -- and that contains a power of the irrelevant ideal (x_0,...,x_(n-1)).
     -- The following seems like the best choice for efficiency:
     H := if j <= 0
@@ -417,31 +428,21 @@ cohomology(ZZ,     AffineVariety, CoherentSheaf) := Module => opts -> (p, X, F) 
     checkVariety(X, F);
     if p == 0 then module F else (ring X)^0)
 cohomology(ZZ, ProjectiveVariety, CoherentSheaf) := Module => opts -> (p, X, F) -> (
-    -*
     checkVariety(X, F);
-    F.cache.HH   ??= new MutableHashTable;
-    if F.cache.HH#?p then return F.cache.HH#p;
-    -- TODO: only need basis(0, G) in the end, is this too much computation?
-    G := if p == 0 then twistedGlobalSectionsModule(F, 0) -- HH^0 F(>=0)
-    else (
-	-- pushforward F to PP^n
-	M := liftModule module F;
-	S := ring M;
-	-- TODO: both n and w need to be adjusted for the multigraded case
-	n := dim S-1;
-	w := S^{-n-1};
-	-- using Serre duality for coherent sheaves on schemes with mild
-	-- singularities, Cohen–Macaulay schemes, not just smooth schemes.
-	-- TODO: check that X is proper (or at least finite type)
-	Ext^(n-p)(M, w));
-    k := coefficientRing ring X;
-    F.cache.HH#p = k^(rank source basis(0, G)))
-    *-
-    checkVariety(X, F);
-    F.cache.HH   ??= new MutableHashTable;
-    if F.cache.HH#?p then return F.cache.HH#p;
-    k := coefficientRing ring variety F;
-    F.cache.HH#p = k^(hh^p(F)))
+    key := (cohomology, p, F);
+    F.cache#key ??= (
+        R := ring X;
+        k := coefficientRing R;
+        if p < 0 or (p > 0 and p > dim X) then k^0
+        else if p == 0 then k^(numcols basis(0, projectiveSectionsAt(F, 0)))
+        else (
+            -- These degree-zero coordinates are dual to the same ordered
+            -- module Ext basis used by the induced map on cohomology.
+            M := liftModule module F;
+            S := assertWeightedZZGraded ring M;
+            w := S.cache.Dualizing ??= S^{-sum degrees S};
+            E := Ext^(dim S-1-p)(M, w, MinimalGenerators => false);
+            k^(numcols basis(0, E)))))
 
 -- HH^p(OO_X)
 cohomology(ZZ,          SheafOfRings) := Module => opts -> (p,    O) -> cohomology(p, O^1, opts)
@@ -531,34 +532,48 @@ truncatedDual = (E, e) -> (
 -- This is an approximation of Gamma_* F, at least with an inclusion from Gamma_>=0 F
 -- TODO: optimize caching: if HH^0(F(>=b)) is cached above, does this need to be cached?
 minimalPresentation SheafOfRings  := prune SheafOfRings  := SheafOfRings  => opts -> identity
-minimalPresentation CoherentSheaf := prune CoherentSheaf := CoherentSheaf => opts -> (
-    F -> F.cache#(symbol minimalPresentation => opts) ??= tryHooks(
-        (minimalPresentation, CoherentSheaf), (opts, F),
-        (opts, F) -> sheaf prune(module F, opts)))
+-- Several presentations can have the same normalized target.
+pruningComparison = method(Options => options prune)
+pruningComparison(CoherentSheaf, CoherentSheaf) := opts -> (F, P) -> (
+    if F === P then return id_F;
+    if not F.cache#?(symbol minimalPresentation => opts) then prune(F, opts);
+    if F.cache#?(symbol pruningMap, P, opts) then return F.cache#(symbol pruningMap, P, opts);
+    error "the sheaf pruning method did not provide its comparison map")
+
+minimalPresentation CoherentSheaf := prune CoherentSheaf := CoherentSheaf => opts -> F -> (
+    key := symbol minimalPresentation => opts;
+    if F.cache#?key then return F.cache#key;
+    P := tryHooks((minimalPresentation, CoherentSheaf), (opts, F), (opts, F) -> (
+        N := prune(module F, opts);
+        G := sheaf(variety F, N);
+        G.cache.pruningMap = map(G, F, inverse N.cache.pruningMap);
+        G));
+    if P =!= F and P.cache.?pruningMap and source P.cache.pruningMap === F and target P.cache.pruningMap === P
+    then F.cache#(symbol pruningMap, P, opts) = P.cache.pruningMap;
+    F.cache#key = P)
 
 addHook((minimalPresentation, CoherentSheaf), Strategy => ProjectiveVariety,
     (opts, F) -> if isProjective variety F then (
-        -- HH^0(F(>=0)) uses twistedGlobalSectionsModule and caches SaturationMap.
-        -- We want the target of the saturation map gamma: M -> Gamma_(d >= 0)(X, F(d)),
-        -- so we first check if SaturationMap is cached, and if not we call HH^0(F(>=0))
-        if not F.cache.?SaturationMap then HH^0(F(>=0), Degree => NonPrint);
-        gamma := sheaf(F.variety, F.cache.SaturationMap);
-        G := target gamma; -- G = HH^0(F(>=0))
-        G.cache.pruningMap = gamma;
-        G)
-    )
+        N := projectiveSectionsAt(F, 0);
+        G := sheaf(variety F, N);
+        if G === F then (
+            if not G.cache.?pruningMap then G.cache.pruningMap = id_G;
+            G)
+        else (
+            gamma := map(G, F, F.cache#(SaturationMap, 0));
+            P := prune(G, opts);
+            P.cache.pruningMap = if P === G then gamma else pruningComparison(G, P, opts) * gamma;
+            P)))
 
 addHook((minimalPresentation, CoherentSheaf), Strategy => "SerreTwist",
     (opts, F) -> if isProjective variety F and F.cache.?BaseTwist then (
-        (F0, twist) := F.cache.BaseTwist; -- F = F0(twist)
-        G := (G0 := minimalPresentation(F0, opts))(twist);
-        -- these would normally be set by twistedGlobalSectionsModule,
-        -- so we transfer them in the twisted sheaf for use in SheafMaps.m2
+        (F0, twist) := F.cache.BaseTwist;
+        G0 := minimalPresentation(F0, opts);
+        G := G0(twist);
         F.cache.GlobalSectionLimit = F0.cache.GlobalSectionLimit;
         F.cache.TorsionFree        = F0.cache.TorsionFree(twist);
-        G.cache.pruningMap         = G0.cache.pruningMap(twist);
-        G)
-    )
+        G.cache.pruningMap         = (pruningComparison(F0, G0, opts))(twist);
+        G))
 
 -----------------------------------------------------------------------------
 -- Projective bundles
@@ -653,7 +668,7 @@ degreeBound = (p, D, bound) -> (
     else maxdeg  + 1 - w - bound;
     -- Note: if e = -infinity, both of these become -infinity
     b0 := bound + min(e,0);
-    b1 := bound + min(e,0) - (maxdeg - maxdeg1);
+    b1 := if maxdeg1 === -infinity then -infinity else b0 - (maxdeg - maxdeg1);
     (b0, b1, e))
 
     -- if e === -infinity or (p > 0 and e <= 0 and maxdeg1 === -infinity)
@@ -669,6 +684,32 @@ degreeBound = (p, D, bound) -> (
 
 
 protect TruncateDegree
+-- Smith's bound for the source truncation in graded module Ext.
+globalExtCutoff := (m, N, e) -> (
+    l := min(dim N, m);
+    P := resolution liftModule N;
+    p := length P;
+    n := dim ring P - 1;
+    lo := max(0, n-l);
+    if p < lo then -infinity
+    else e-m+1 + max apply(lo..p, j -> (max degrees P_j)#0-j))
+
+-- Keep the presentation used by the object calculation, including its
+-- choice of generators. Consecutive maps often use the same cutoff.
+globalExtSourceAt = (r, M) -> (
+    if r === -infinity then return M;
+    key := symbol globalExtSourceAt;
+    if M.cache#?key then (
+        old := M.cache#key;
+        if old#0 === M and old#1 === r then return old#2);
+    D := truncate(r, M);
+    M.cache#key = (M, r, D);
+    D)
+protect globalExtBasis
+
+-- This order is also used by sheafHomBasis to evaluate global Hom columns.
+globalHomSectionBasis = M -> M.cache#(symbol globalHomSectionBasis, M) ??= basis(0, M)
+
 -- Ext^m(F, G(>=b)), for coherent sheaves F and G over a projective scheme
 -- (or weighted projective stack) X = Proj R2 and an integer m,
 -- returns a graded R2-module that agrees with Ext^m_X(F, G(*)) in degrees >= b.
@@ -679,7 +720,7 @@ protect TruncateDegree
 Ext(ZZ, SheafOfRings,  SumOfTwists) := Module => opts -> (m, O, S) -> Ext^m(O^1, S, opts)
 Ext(ZZ, CoherentSheaf, SumOfTwists) := Module => opts -> (m, F, S) -> (
     (G, bound) := (S#0, S#1#0); -- Here G should be a coherent sheaf.
-    -- TODO: turn this into a hook prehaps?
+    -- TODO: turn this into a hook perhaps?
     if F.cache.?BaseTwist or G.cache.?BaseTwist then ( -- Here F or G was defined as a twist of another sheaf,
 	-- say F = F0(c) and G = G0(d). We reduce to the calculation for F0 and G0, to take advantage of caching.
 	(F0, twistF) := if F.cache.?BaseTwist then F.cache.BaseTwist else (F, {0});
@@ -729,13 +770,48 @@ Ext(ZZ, SheafOfRings, SheafOfRings)  :=
 Ext(ZZ, SheafOfRings, CoherentSheaf) :=
 Ext(ZZ, CoherentSheaf, SheafOfRings)  :=
 Ext(ZZ, CoherentSheaf, CoherentSheaf) := Module => opts -> (n, F, G) -> (
-    E := (Ext^n(F, G(>=0), opts ++ { MinimalGenerators => NonPrint }))#2;
-    -- With the NonPrint option, Ext returns a sequence (b0,b1,M0), and we just want the module M0.
-    k := coefficientRing ring E;
-    V := k^(hilbertFunction(0, E));
+    assertSameVariety(F, G);
+    X := variety F;
+    checkProjective X;
+    checkVariety(X, F);
+    Y := youngest((module F).cache.cache, (module G).cache.cache);
+    key := (Ext, n, F, G, opts);
+    if Y#?key then return Y#key;
+    R := ring X;
+    k := coefficientRing R;
+    V := null;
+    if isStandardGraded R and isField k then (
+        -- A named Ext group and the maps acting on it use the same
+        -- truncated source and the same ordered degree-zero basis.
+        M := module F;
+        N := module G;
+        r := if n < 0 or dim M === 0 then -infinity else globalExtCutoff(n, N, 0);
+        if n === 0 then (
+            P := if instance(F, SheafOfRings) then F^1 else F;
+            Q := if instance(G, SheafOfRings) then G^1 else G;
+            B := globalHomSectionBasis module prune sheafHom(prune P, prune Q);
+            V = k^(numcols B);
+            V.cache#(symbol globalHomSectionBasis) = B;
+            V.cache.homomorphism = c -> (Hom(P, Q, opts)).cache.homomorphism(c))
+        else (
+            D := globalExtSourceAt(r, M);
+            E := if n < 0 or dim M === 0 then R^0 else Ext^n(D, N, opts ++ {MinimalGenerators => false});
+            columns := basis(0, E);
+            V = k^(numcols columns);
+            V.cache.globalExtBasis = (D, columns));
+        V.cache.TruncateDegree = r)
+    else (
+        -- The graded Koszul construction uses an ambient-ideal bound,
+        -- which need not equal the cutoff on a truncation of module F.
+        gradedExt := Ext^n(F, G(>=0), opts ++ {MinimalGenerators => NonPrint});
+        V = k^(hilbertFunction(0, gradedExt));
+        -- In the case where the graded object itself is module Ext, its
+        -- ordered columns already give the comparison needed for Yoneda.
+        if gradedExt.cache.?Ext and gradedExt.cache.Ext === (n, module F, module G)
+        then V.cache.globalExtBasis = (module F, basis(0, gradedExt));
+        V.cache.TruncateDegree = gradedExt.cache.TruncateDegree);
     V.cache.formation = FunctionApplication { Ext, (n, F, G) };
-    V.cache.TruncateDegree = E.cache.TruncateDegree;
-    V)
+    Y#key = V)
 
 -----------------------------------------------------------------------------
 -- hh: Hodge decomposition

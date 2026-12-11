@@ -32,18 +32,23 @@ Hom(Module, Module) := Module => opts -> (M, N) -> (
     -- M.cache is a hashless (hence ageless) CacheTable, but
     -- M.cache.cache is a MutableHashTable, hence has an age.
     Y := youngest(M.cache.cache, N.cache.cache);
-    if Y#?(Hom, M, N, e) then return Y#(Hom, M, N, e);
+    cachekey := (Hom, M, N, opts,
+        if M.cache.?formation then M.cache.formation,
+        if N.cache.?formation then N.cache.formation);
+    if Y#?cachekey then return Y#cachekey;
     H := runHooks((Hom, Module, Module), (opts, M, N), Strategy => opts.Strategy);
     if H === null then error "Hom: no strategy found for the given input";
-    trim' := if opts.MinimalGenerators then trim else identity;
     -- a hack: we really want to type "Hom(M, N) = ..."
-    H = Y#(Hom, M, N, e) = if opts.MinimalGenerators then trim H else H;
+    H = Y#cachekey = if opts.MinimalGenerators then trim H else H;
     H.cache.homomorphism = f ->  H.cache#(homomorphism, f) ??= (
 	map(N, M, adjoint'(f, M, N), Degree => first degrees source f + degree f));
-    H.cache.formation = FunctionApplication { Hom, (M, N, DegreeLimit => e) };
+    H.cache.formation = FunctionApplication { Hom, (M, N, opts) };
     H)
 
-basicHom = (M, N) -> kernel(transpose presentation M ** N)
+basicHom = (M, N) -> (
+    -- Distinct Hom formations on free modules need their own evaluator caches.
+    if isFreeModule M and M.cache.?presentation then remove(M.cache, symbol presentation);
+    kernel(transpose presentation M ** N))
 addHook((Hom, Module, Module), Strategy => Default,  (opts, M, N) -> basicHom(M, N))
 addHook((Hom, Module, Module), Strategy => Syzygies, (opts, M, N) -> (
     -- This algorithm accepts DegreeLimit, but is slower in some cases

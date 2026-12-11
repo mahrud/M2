@@ -252,10 +252,14 @@ yonedaSheafExtension Matrix := Complex => f -> (
     (d, F, G) := if (try first formation E) === Ext then last formation E
     else error "expected target of map to be an Ext^d(F,G) module";
     X := variety F;
-    r := E.cache.TruncateDegree;
-    M := truncate(r, module F, MinimalGenerators => false);
-    E' := Ext^d(M, module G);
-    f' := basis(0, E') * f;
+    if d < 1 then error "expected a positive Ext degree";
+    if not isFreeModule source f or rank source f != 1 then error "expected a single Ext class";
+    f' := if E.cache.?globalExtBasis then (
+        -- Use the ordered columns and the actual source chosen by Ext^d(F,G).
+        B := last E.cache.globalExtBasis;
+        B * map(source B, , sub(matrix f, ring B)))
+    else if f == 0 then map(Ext^d(module F, module G), (ring X)^1, 0)
+    else error "a Yoneda representative requires a comparison from the weighted Ext basis to module Ext";
     C := yonedaExtension f';
     complex apply(d + 1, i -> sheaf_X C.dd_(i+1)))
 

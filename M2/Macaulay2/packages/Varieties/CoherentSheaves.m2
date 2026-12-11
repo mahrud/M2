@@ -78,11 +78,12 @@ isWellDefined CoherentSheaf := F -> (
     true -- TODO: isWellDefined M
     and isWellDefined X
     -- data type checks
-    and assert'(set keys F === set { symbol variety, symbol module, symbol cache },
+    and assert'(set keys F - set {symbol formation} === set { symbol variety, symbol module, symbol cache },
 	"the hash table does not have the expected keys")
     and assert'(
 	instance(F.variety, Variety) and
 	instance(F.module, Module)   and
+        (not F.?formation or instance(F.formation, FunctionApplication)) and
 	instance(F.cache, CacheTable),
 	"the hash table does not have the expected values")
     -- mathematical checks
@@ -215,6 +216,27 @@ SheafOfRings  ^ ZZ := SheafOfRings  ^ List := CoherentSheaf => (O, n) -> (
 
 dual CoherentSheaf := CoherentSheaf => options(dual, Module) >> o -> F -> sheaf(F.variety, dual(F.module, o))
 
+-- For a standard graded algebra over a general base, vertex support need
+-- not have dimension zero. Find an exponent of the irrelevant ideal that
+-- kills M. If J^e M = 0 and M is generated in degrees <= d, then
+-- M vanishes in degrees >= d+e. Return infinity if M has support on Proj.
+vertexDegreeBound = M -> (
+    if M == 0 then return -infinity;
+    R := ring M;
+    if isField coefficientRing R then return (
+        if dim M > 0 then infinity else max flatten exponents numerator hilbertSeries(M, Reduce => true));
+    J := ideal vars R; I := annihilator M;
+    d := max flatten degrees M;
+    while I != ideal(1_R) do (
+        nextI := I : J;
+        if nextI == I then return infinity;
+        I = nextI;
+        d = d + 1);
+    d - 1)
+
+vanishesOnProj = M -> M == 0 or (if isField coefficientRing ring M then dim M <= 0
+    else M.cache#(symbol vanishesOnProj, M) ??= (vertexDegreeBound M < infinity))
+
 -- There are several equivalent conditions for equality:
 -- 1. Saturation of the underlying modules is the same (i.e. Gamma_* F == Gamma_* G)
 -- 2. Truncation of the underlying modules is the same
@@ -222,9 +244,9 @@ dual CoherentSheaf := CoherentSheaf => options(dual, Module) >> o -> F -> sheaf(
 -- TODO: benchmark different strategies
 CoherentSheaf == CoherentSheaf := Boolean => (F, G) -> F.variety === G.variety and (
     hilbertPolynomial F === hilbertPolynomial G and module prune F == module prune G)
--- FIXME: dim module F <= 0 breaks for toric varieties
-CoherentSheaf == ZZ            := Boolean => (F, z) -> (
-    if z == 0 then dim module F <= 0 else error "attempted to compare sheaf to nonzero integer")
+CoherentSheaf == ZZ := Boolean => (F, z) -> (
+    if z != 0 then error "attempted to compare sheaf to nonzero integer";
+    if isProjective variety F then vanishesOnProj module F else module F == 0)
 CoherentSheaf == Module        := Boolean => (F, M) -> F == sheaf(variety F, M)
 Module        == CoherentSheaf := Boolean => (M, F) -> F == M
 ZZ            == CoherentSheaf := Boolean => (z, F) -> F == z
@@ -253,22 +275,23 @@ component(CoherentSheaf, Thing) := (F, k) -> (
 
 -- tensor
 tensor(CoherentSheaf, CoherentSheaf) := CoherentSheaf => {} >> opts -> (F, G) -> (
+    assertSameVariety(F, G);
     sheaf(F.variety, tensor(F.module, G.module, opts)))
-CoherentSheaf ** CoherentSheaf := CoherentSheaf => (F, G) -> sheaf(F.variety, F.module ** G.module)
-CoherentSheaf^** ZZ            := CoherentSheaf => (F, n) -> sheaf(F.variety, F.module ^** n)
+CoherentSheaf ** CoherentSheaf := CoherentSheaf => (F, G) -> tensor(F, G)
+CoherentSheaf^** ZZ            := CoherentSheaf => (F, n) -> if n === 1 then F else sheaf(F.variety, F.module ^** n)
 
 -- base change, extension of scalars, etc.
 baseChange = method()
 CoherentSheaf ** Ring         := baseChange(CoherentSheaf, Ring)         := CoherentSheaf => (F, R) -> baseChange(F, sheaf R)
-CoherentSheaf ** SheafOfRings := baseChange(CoherentSheaf, SheafOfRings) := CoherentSheaf => (F, O) -> if O === ring F then F else tensor(F, O^1)
+CoherentSheaf ** SheafOfRings := baseChange(CoherentSheaf, SheafOfRings) := CoherentSheaf => (F, O) -> if O === ring F then F else sheaf(variety O, (ring variety O) ** module F)
 SheafOfRings ** CoherentSheaf := Ring ** CoherentSheaf := CoherentSheaf => (R, F) -> baseChange(F, R)
 -- TODO: add ** RingMap
 
 -- multilinear ops
 -- TODO: document
 determinant        CoherentSheaf  := CoherentSheaf => o ->     F  -> exteriorPower(rank F, F, o)
-exteriorPower (ZZ, CoherentSheaf) := CoherentSheaf => o -> (i, F) -> sheaf(F.variety,  exteriorPower(i, F.module, o))
-symmetricPower(ZZ, CoherentSheaf) := CoherentSheaf =>      (i, F) -> sheaf(F.variety, symmetricPower(i, F.module))
+exteriorPower (ZZ, CoherentSheaf) := CoherentSheaf => o -> (i, F) -> if i === 1 then F else sheaf(F.variety, exteriorPower(i, F.module, o))
+symmetricPower(ZZ, CoherentSheaf) := CoherentSheaf =>      (i, F) -> if i === 1 then F else sheaf(F.variety, symmetricPower(i, F.module))
 
 support     CoherentSheaf := Ideal =>      F -> annihilator module F
 annihilator CoherentSheaf := Ideal => o -> F -> annihilator(module F, o)

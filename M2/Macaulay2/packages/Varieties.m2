@@ -97,7 +97,7 @@ importFrom_Core {
     "getAttribute", "hasAttribute", "ReverseDictionary",
     "applyMethod", "applyMethod''", "applyMethodWithOpts''", "functorArgs",
     "toString'", "expressionValue", "unhold", -- TODO: prune these
-    "concatBlocks", "concatCols", "concatRows",
+    "concatBlocks", "concatCols", "concatRows", "RawMinorsStrategyCodes",
     "addHook", "tryHooks", "cacheHooks",
     "liftModule", "liftMorphism",
     "isMorphism", "isAbelianCategory",

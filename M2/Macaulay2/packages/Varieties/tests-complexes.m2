@@ -30,15 +30,19 @@ TEST ///
   assert(source i === G)
   assert(target i === source p)
   assert(target p == F)
-  assert(prune p === map(OO_X^1(2),OO_X^2(1), map(S^{2}, , {{x, -y}})))
-  assert(prune i === map(OO_X^2(1),OO_X^1, map(S^{2:1}, , {{y}, {x}})))
+  -- Identify both arrows of the Euler sequence by the same change
+  -- of middle basis, fixing the two endpoint sheaves.
+  p0 = map(OO_X^1(2),OO_X^2(1), map(S^{2}, , {{x, -y}}))
+  i0 = map(OO_X^2(1),OO_X^1, map(S^{2:1}, , {{y}, {x}}))
+  prunedProjection = prune p; prunedInclusion = prune i
+  middleBasis = map(source p0, source prunedProjection, matrix prunedProjection // matrix p0)
+  assert(isIsomorphism middleBasis and p0*middleBasis == prunedProjection and middleBasis*prunedInclusion == i0)
   assert(coker i == F)
   assert(image i == ker p)
   assert(ker p == G)
   assert(0 == p * i)
   assert(0 == homology(p, i))
-  -- FIXME: somehow the generators are changed
-  -- assert(0 == homology(prune \ (p, i)))
+  assert(0 == homology(prune \ (p, i)))
   assert(0 == ker i)
   assert(0 == coker p)
 ///
@@ -157,6 +161,26 @@ TEST ///
   nu = idssK_[0]
   indnu = inducedMap(coker nu, target nu)
   -- above induced maps produce errors upon pruning
+///
+
+TEST /// -- Rank-one and rank-two extension classes give different middle sheaves.
+  R=QQ[x,y]; X=Proj R; F=OO_X^1; G=F(-2); A=F++F; B=G++G;
+  eta=(Ext^1(F,G))_{0}; a=Ext^1(A^[0],B_[0])*eta; b=Ext^1(A^[1],B_[1])*eta;
+  C=yonedaSheafExtension a; D=yonedaSheafExtension(a+b);
+  assert(rank HH^0(C_1)==1 and rank HH^0(D_1)==0);
+  assert(C.dd_1*C.dd_2==0 and D.dd_1*D.dd_2==0);
+///
+
+TEST /// -- Images, coimages and cokernels inherit the differential on sheaf complexes.
+  S = QQ[x,y]; X = Proj S; O = OO_X^1;
+  K = complex {map(O,O(-1),map(module O,module O(-1),{{x}}))};
+  D = K ++ K;
+  j = D_[0]; p = D^[0];
+  q = cokernel j; J = image j; C = coimage p;
+  assert(isWellDefined q and isWellDefined J and isWellDefined C);
+  assert(isWellDefined inducedMap(q,target j));
+  assert(isWellDefined inducedMap(target j,J));
+  assert(isWellDefined inducedMap(C,source p));
 ///
 
 end--

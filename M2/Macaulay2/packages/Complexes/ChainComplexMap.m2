@@ -1057,6 +1057,12 @@ kernel ComplexMap := Complex => opts -> f -> (
     result.cache.kernel = f;
     result
     )
+-- The differential on a quotient must descend from the original objects.
+-- Module matrices already use the generator coordinates of the quotient.
+quotientDifferential := (N, M, d) -> (
+    if instance(d, Matrix) or lookup(inducedMap, class N, class M, class d) === null
+    then map(N, M, matrix d) else inducedMap(N, M, d))
+
 cokernel ComplexMap := Complex => f -> (
     -- f : B --> C
     C := target f;
@@ -1066,7 +1072,7 @@ cokernel ComplexMap := Complex => f -> (
     result := if lo === hi then complex(modules#lo, Base => lo)
         else (
             maps := hashTable for i from lo+1 to hi list i => (
-                map(modules#(i-1), modules#i, matrix dd^C_i)
+                quotientDifferential(modules#(i-1), modules#i, dd^C_i)
                 );
             complex maps
             );
@@ -1085,7 +1091,7 @@ image ComplexMap := Complex => f -> (
     modules := hashTable for i from lo to hi list i => image f_(i-deg);
     result :=  if lo === hi then complex(modules#lo, Base => lo)
         else (
-            maps := if isCommutativeCached f then (
+            maps := if isCommutativeCached f and instance(dd^C_(lo+1), Matrix) then (
                 hashTable for i from lo+1 to hi list i => (
                     map(modules#(i-1), modules#i, matrix dd^B_(i-deg))
                 )) 
@@ -1110,7 +1116,7 @@ coimage ComplexMap := Complex => f -> (
     result := if lo === hi then complex(modules#lo, Base => lo)
         else (
             maps := hashTable for i from lo+1 to hi list i => (
-                map(modules#(i-1), modules#i, matrix dd^B_i)
+                quotientDifferential(modules#(i-1), modules#i, dd^B_i)
                 );
             complex maps
             );

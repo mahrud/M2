@@ -754,7 +754,8 @@ MsolveResolution _ ZZ := Module => (C, i) -> (
 MsolveDifferential _ ZZ := Matrix => (D, i) -> (
     C := D.target;
     if i < 1 or C_i == 0 then return map(C_(i-1), C_i, 0);
-    map(C_(i-1), C_i, rawResolutionGetMatrix(C.RawComputation, i)))
+    if C.cache#?(symbol dd,i) then return C.cache#(symbol dd,i);
+    C.cache#(symbol dd,i) = map(C_(i-1), C_i, rawResolutionGetMatrix(C.RawComputation, i)))
 
 -- the last level with a nonzero free module; the frame is nonminimal, so this
 -- is not bounded by numgens R, and with a LengthLimit it is the limit itself
@@ -1690,9 +1691,9 @@ Node
             Asking for a differential is what makes msolve reduce, and then
             only up to the level asked for: the block at level $i$ in degree
             $d$ reduces against level $i-1$ in degrees at most $d$, so $d_i$
-            needs $d_2, \dots, d_{i-1}$ and nothing above.  Levels already
-            computed are remembered, so asking twice costs nothing and asking
-            out of order costs no more than asking in order.
+            needs $d_2, \dots, d_{i-1}$ and nothing above.  The computation
+            remembers the levels already reduced and caches each matrix
+            requested through @TT "C.dd_i"@.
         Example
             C.dd_2
             C.dd_1 * C.dd_2 == 0

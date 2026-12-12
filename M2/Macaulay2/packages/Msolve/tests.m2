@@ -759,6 +759,35 @@ TEST ///
       assert(M * A == 0))
 ///
 
+TEST ///
+  setupMsolve {pushForward}
+  kk = ZZ/32003
+  S = kk[a,b, Degrees => {2,2}]
+  R = kk[x,y]
+  f = map(R, S, {x^2,y^2})
+  assert(sort degrees pushForward(f, R^{-1}) == {{1},{2},{2},{3}})
+  assert(isFreeModule pushForward(f, R^1))
+  -- The fibre of the irrelevant ideal has one generator too many for freeness.
+  N = pushForward(f, image gens ideal(x,y))
+  assert(numgens N == 5 and numcols presentation N == 1 and rank N == 4)
+  A = kk[u,v, Degrees => {2,3}]
+  P = kk[t]
+  h = map(P, A, {t^2,t^3})
+  assert(ann pushForward(h,P^1) == ideal(v^2-u^3))
+  Q = kk[r,s]/(r^2-s^2)
+  g = map(Q, S, {r^2,s^2})
+  assert(ann pushForward(g,Q^1) == ideal(a-b))
+  L = kk[l,m,n]/(n^2-l*m)
+  D = kk[i,j]
+  p = map(L,D,{l,m})
+  assert(sort degrees pushForward(p,L^1) == {{0},{1}})
+  assert(sort degrees pushForward(p,L^1,UseHilbertFunction => false) == {{0},{1}})
+  -- Coefficients outside msolve still use the graph's Hilbert function.
+  T = QQ[z]
+  U = QQ[c,d, Degrees => {2,3}]
+  assert(ann pushForward(map(T,U,{z^2,z^3}),T^1) == ideal(d^2-c^3))
+///
+
 end
 
 restart

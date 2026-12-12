@@ -1167,6 +1167,26 @@ ordertab := new HashTable from {
     Lex          => (nR, nS) -> Lex,
     }
 
+msolvePositiveGrading = R -> (isAffineRing R and degreeLength R === 1
+    and all(degrees R, d -> first d > 0))
+
+msolveFullPushForward = opts -> (not opts.StopBeforeComputation
+    and opts.DegreeLimit === {} and opts.PairLimit === infinity)
+
+-- The lifts of a basis of the fibre generate M by graded Nakayama.
+-- The resulting surjection is an isomorphism if the Hilbert series agree.
+msolveFreePushForward = (f, M, B) -> (
+    S := source f;
+    R := target f;
+    if coefficientRing S =!= coefficientRing R
+    or not isFinitePrimeField coefficientRing R
+    or not all({S,R}, msolvePositiveGrading)
+    or degreesRing S =!= degreesRing R or f.cache.DegreeMap {1} =!= {1} then return null;
+    F := S^(-degrees source B);
+    h := hilbertSeries M;
+    g := hilbertSeries F;
+    if numerator h * value denominator g == numerator g * value denominator h then F)
+
 msolvePushForwardHook = (opts, f0, M) -> (
     -- given f: R --> S, and M an S-module, finite over R,
     -- returns R-presentation matrix for the pushforward of M
@@ -1198,14 +1218,6 @@ msolvePushForwardHook = (opts, f0, M) -> (
     xvars := map(G, R, submatrix(vars G, toList(0..numgensR - 1)));
     m1 := presentation (cokernel xvars m  **  cokernel generators J);
 
-    if opts.UseHilbertFunction and all({f, m}, isHomogeneous) then (
-	-- compare with kernel RingMap
-	hf := poincare cokernel m;
-	T := degreesRing G;
-	hf = hf * product(degrees source generators J, d -> 1 - T_d);
-	-- cache poincare
-	poincare cokernel m1 = hf);
-
     mapbackdeg := d -> take(d, -deglenS);
     -- that choice of degree map was chosen to make the symmetricPower functor homogeneous, but it doesn't have much
     -- else to recommend it.
@@ -1224,15 +1236,17 @@ msolvePushForwardHook = (opts, f0, M) -> (
     -- msolve is handed the elimination rather than the Groebner basis: that
     -- part is the same for every order eliminating them, and so does not have
     -- to be computed in the order of G -- which graphIdeal makes Eliminate
-    -- numgensR whatever monorder says, an order msolve cannot express.  What is
-    -- given up is the Hilbert function hint cached above, which none of msolve's
-    -- entry points takes; see the option table.
-    sel := if opts.StopBeforeComputation
-    or opts.DegreeLimit =!= {} or opts.PairLimit =!= infinity then null
-    else msolveElimModuleGB(m1, numgensR, msolveDefaultOptions);
+    -- numgensR whatever monorder says, an order msolve cannot express.
+    sel := if msolveFullPushForward opts
+    then msolveElimModuleGB(m1, numgensR, msolveDefaultOptions);
 
     -- msolve declined: Macaulay2's own basis in the order of G, as before
     if sel === null then (
+        -- Only Macaulay2's gb uses the Hilbert function hint.
+        if opts.UseHilbertFunction and all({f, m}, isHomogeneous) then (
+            T := degreesRing G;
+            poincare cokernel m1 = poincare cokernel m *
+                product(degrees source generators J, d -> 1 - T_d));
 	g := gb(m1,
 	    StopBeforeComputation => opts.StopBeforeComputation,
 	    DegreeLimit           => opts.DegreeLimit,
@@ -1344,7 +1358,12 @@ setupMsolve = arg -> (
         then return null;
         M = cokernel presentation M;
         M1 := M / ideal f.matrix;
-        M2 := subquotient(matrix basis M1, relations M);
+        B := matrix basis M1;
+        if opts.UseHilbertFunction and msolveFullPushForward opts
+        and ordertab#?(opts.MonomialOrder) then (
+            F := msolveFreePushForward(f, M, B);
+            if F =!= null then return F);
+        M2 := subquotient(B, relations M);
         cokernel msolvePushForwardHook(opts, f, M2));
 
     if member(pushForward, install) and member(kernel, install) then

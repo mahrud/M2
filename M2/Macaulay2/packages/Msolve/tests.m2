@@ -788,6 +788,18 @@ TEST ///
   assert(ann pushForward(map(T,U,{z^2,z^3}),T^1) == ideal(d^2-c^3))
 ///
 
+TEST ///
+  setupMsolve {mingens}
+  R = ZZ/32003[x,y]
+  f = map(R^{0,-1,-1}, R^{-1,-1}, {{x,y},{1,0},{0,1}})
+  assert(mingens image f == f)
+  -- Independent classes, a repeated leading term and a zero class
+  -- after reduction modulo the irrelevant ideal.
+  scan({matrix {{x,y}}, matrix {{x,y,x+y}}, matrix {{x,y,x^2}}}, g -> (
+      h := mingens image g;
+      assert(numcols h == 2 and image h == image g)))
+///
+
 end
 
 restart

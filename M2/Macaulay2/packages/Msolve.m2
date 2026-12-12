@@ -1325,11 +1325,21 @@ setupMsolve = arg -> (
 
             -- Find classes in M / m*M
             f := M.generators;
+            -- Independent constant columns stay independent modulo m*M.
+            -- This often settles the relations among lifts of a fibre basis.
+            if numcols f <= numrows f and isFinitePrimeField coefficientRing R
+            and isHomogeneous R and msolvePositiveGrading R
+            and numcols monomials leadTerm substitute(f, 0*m) === numcols f
+            then return f;
             G := msolveGBHook(m ** f);
             -- msolve may decline the generators of m ** f even when it
             -- accepts f itself, in which case the hook defers to Macaulay2
             if G === null then return null;
             B := f % G;
+
+            -- Distinct leading module monomials certify independence
+            -- of the normal forms over the coefficient field.
+            if numcols monomials leadTerm B === numcols B then return B;
 
             -- Select a kk-basis of the classes
             kk := coefficientRing R;

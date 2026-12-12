@@ -1,7 +1,13 @@
 #include "matrices/matrix-stream.hpp"
+#include <algorithm>
 
-MatrixStream::MatrixStream(const FreeModule* F)
-    : mFreeModule(F), mMatrixConstructor(F, 0), mValue(nullptr), mCurrentComponent(0)
+MatrixStream::MatrixStream(const FreeModule* F, const FreeModule* source)
+    : mFreeModule(F),
+      mMatrixConstructor(source ? MatrixConstructor(F, source)
+                                : MatrixConstructor(F, 0)),
+      mValue(nullptr),
+      mCurrentComponent(0),
+      mColumnIndex(source ? 0 : -1)
 {
   mPolyRing = F->get_ring()->cast_to_PolyRing();
   assert(mPolyRing != 0);
@@ -23,7 +29,8 @@ void MatrixStream::idealBegin(size_t polyCount)
 }
 void MatrixStream::appendPolynomialBegin(size_t termCount)
 {
-  (void) termCount;
+  // In a large differential most columns touch very few rows.
+  mSparse = termCount < static_cast<size_t>(mFreeModule->rank()) / 4;
 }
 void MatrixStream::appendTermBegin(Component com)
 {
@@ -38,37 +45,57 @@ void MatrixStream::appendExponent(VarIndex index, Exponent exponent)
 }
 void MatrixStream::appendTermDone(Coefficient coefficient)
 {
-  // Now we need to create an Nterm, and attach it at mCurrentComponent
+  appendTerm(mCurrentComponent, mCurrentExponents,
+             ring().getCoefficients()->from_int(coefficient.get_mpz_t()));
+  for (size_t i = 0; i < ring().n_vars(); i++) mCurrentExponents[i] = 0;
+}
+
+void MatrixStream::appendTerm(Component com,
+                              const_exponents exps,
+                              ring_elem coefficient)
+{
   Nterm* t = ring().new_term();
-  ring().getMonoid()->from_expvector(mCurrentExponents, t->monom);
-  t->coeff = ring().getCoefficients()->from_int(coefficient.get_mpz_t());
+  ring().getMonoid()->from_expvector(exps, t->monom);
+  t->coeff = coefficient;
   t->next = nullptr;
-  if (mLastTerms[mCurrentComponent] == nullptr)
+  if (mLastTerms[com] == nullptr)
     {
-      mCurrentColumn[mCurrentComponent] = t;
-      mLastTerms[mCurrentComponent] = t;
+      mCurrentColumn[com] = t;
+      if (mSparse) mComponents.push_back(com);
+    }
+  else
+    mLastTerms[com]->next = t;
+  mLastTerms[com] = t;
+}
+
+void MatrixStream::appendPolynomialDone()
+{
+  vec v = nullptr;
+  if (mSparse)
+    {
+      // Prepend in increasing order, as in Ring::make_vec_from_array.
+      std::sort(mComponents.begin(), mComponents.end());
+      for (int i : mComponents)
+        {
+          vec entry = ring().make_vec(i, mCurrentColumn[i]);
+          entry->next = v;
+          v = entry;
+          mCurrentColumn[i] = mLastTerms[i] = nullptr;
+        }
+      mComponents.clear();
     }
   else
     {
-      mLastTerms[mCurrentComponent]->next = t;
-      mLastTerms[mCurrentComponent] = t;
+      v = ring().make_vec_from_array(mFreeModule->rank(), mCurrentColumn);
+      for (int i = 0; i < mFreeModule->rank(); i++)
+        mCurrentColumn[i] = mLastTerms[i] = nullptr;
     }
-  for (size_t i = 0; i < ring().n_vars(); i++) mCurrentExponents[i] = 0;
+  if (mColumnIndex < 0)
+    mMatrixConstructor.append(v);
+  else
+    mMatrixConstructor.set_column(mColumnIndex++, v);
 }
-void MatrixStream::appendPolynomialDone()
-{
-  // Time to append a polynomial
-  //  ring().sort(mCurrentPoly);  // This is just in case the elements come in
-  //  out of order
-  vec v = ring().make_vec_from_array(mFreeModule->rank(), mCurrentColumn);
 
-  mMatrixConstructor.append(v);
-  for (int i = 0; i < mFreeModule->rank(); i++)
-    {
-      mCurrentColumn[i] = nullptr;
-      mLastTerms[i] = nullptr;
-    }
-}
 void MatrixStream::idealDone()
 {
   mValue = mMatrixConstructor.to_matrix();

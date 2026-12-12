@@ -7,6 +7,7 @@
 #include "matrices/matrix.hpp"
 #include "matrices/matrix-con.hpp"
 #include <gmpxx.h>
+#include <vector>
 
 #if 0
 // Example of the calls used to create an ideal (one rowed matrix), over a poly ring
@@ -35,7 +36,8 @@
 class MatrixStream
 {
  public:
-  MatrixStream(const FreeModule* F);
+  // A supplied source fixes the column degrees and the number of columns.
+  MatrixStream(const FreeModule* F, const FreeModule* source = nullptr);
   ~MatrixStream();
 
   const PolyRing& ring() const { return *mPolyRing; }
@@ -66,6 +68,8 @@ class MatrixStream
 
   void appendExponent(VarIndex index, Exponent exponent);
   void appendTermDone(Coefficient coefficient);
+  // A term whose exponent vector and coefficient are already available.
+  void appendTerm(Component com, const_exponents exps, ring_elem coefficient);
   void appendPolynomialDone();
   void idealDone();
 
@@ -77,6 +81,9 @@ class MatrixStream
   const Matrix* mValue;
   Exponent* mCurrentExponents;
   Component mCurrentComponent;
+  int mColumnIndex;  // -1 when the source degrees are inferred
+  bool mSparse = false;
+  std::vector<Component> mComponents;
 
   Nterm** mCurrentColumn;  // array 0..numcomps-1
   Nterm** mLastTerms;

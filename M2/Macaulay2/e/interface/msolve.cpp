@@ -570,13 +570,18 @@ const Matrix* buildModuleResult(const FreeModule* Fq,
                                 const int32_t* bexp,
                                 const int32_t* bcomp,
                                 const int32_t* bcf,
-                                const bool reverseComponents)
+                                const bool reverseComponents,
+                                const FreeModule* source = nullptr)
 {
   const FreeModule* F = ambientFreeModule(Fq);
   const PolyRingFlat* P = F->get_ring()->cast_to_PolyRingFlat();
   const int nvars = P->n_vars();
-  MatrixStream S(F);
-  int64_t ce = 0, cc = 0;
+  const Ring* K = P->getCoefficientRing();
+  const bool unweighted = std::all_of(
+      wts.begin(), wts.end(), [](int w) { return w == 1; });
+  std::vector<int> exps(unweighted ? 0 : nvars);
+  MatrixStream S(F, source);
+  int64_t cc = 0;
   S.idealBegin(static_cast<size_t>(bld));
   for (int32_t k = 0; k < bld; k++)
     {
@@ -586,21 +591,17 @@ const Matrix* buildModuleResult(const FreeModule* Fq,
         {
           // a zero basis element is reported by msolve as a single term with
           // component 0; there is no such row, so skip it entirely
-          if (bcomp[cc + t] == 0)
+          if (bcomp[cc + t] == 0) continue;
+          const int row = reverseComponents ? F->rank() - bcomp[cc + t]
+                                            : bcomp[cc + t] - 1;
+          const int32_t* e = bexp + (cc + t) * nvars;
+          if (not unweighted)
             {
-              ce += nvars;
-              continue;
+              // Undo the substitution x_i -> x_i^(w_i), as in buildResult.
+              for (int j = 0; j < nvars; ++j) exps[j] = e[j] / wts[j];
+              e = exps.data();
             }
-          S.appendTermBegin(reverseComponents
-                                ? F->rank() - bcomp[cc + t]
-                                : bcomp[cc + t] - 1);
-          for (int j = 0; j < nvars; j++)
-            {
-              // undoes the substitution x_i -> x_i^(w_i), as in buildResult
-              int32_t e = bexp[ce++] / wts[j];
-              if (e != 0) S.appendExponent(j, e);
-            }
-          S.appendTermDone(bcf[cc + t]);
+          S.appendTerm(row, e, K->from_long(bcf[cc + t]));
         }
       cc += nterms;
       S.appendPolynomialDone();
@@ -1499,17 +1500,13 @@ const Matrix* MsolveResComputation::get_matrix(int level)
 
   // components of D_1 index F_0, which is the caller's, hence reversed;
   // higher ones index a frame level, which is ours and is not
-  const Matrix* raw =
+  // Keep the frame's source and its degrees. Recomputing the degree
+  // of each column would decode every monomial in the differential.
+  const Matrix* result =
       buildModuleResult(tar, mWeights, rk, dlen, dexp, dcomp,
-                        static_cast<const int32_t*>(dcf), level == 1);
+                        static_cast<const int32_t*>(dcf), level == 1, src);
   free_module_differential_data(free, &dlen, &dexp, &dcomp, &dcf);
-
-  // The source MatrixStream inferred from the column degrees agrees with
-  // get_free(level) entry for entry, but the complex only composes in
-  // Macaulay2 if it is literally the free module D_{level+1} targets.
-  MatrixConstructor mat(tar, src);
-  for (int j = 0; j < rk; j++) mat.set_column(j, raw->elem(j));
-  return mat.to_matrix();
+  return result;
 }
 
 M2_arrayint MsolveResComputation::get_betti(int type) const

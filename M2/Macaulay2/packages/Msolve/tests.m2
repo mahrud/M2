@@ -508,6 +508,9 @@ TEST ///
   D = complex C
   assert isFree D
   assert(concentration D === (0, length C))
+  E = complex(C, Base => -2)
+  assert(concentration E === (-2, length C - 2))
+  assert all(1 .. length C, i -> E.dd_(i-2) == C.dd_i)
   assert all(1 .. length C, i -> D.dd_i == C.dd_i)
   assert(HH_0 D == coker gens I)
   assert all(1 .. length C - 1, i -> HH_i D == 0)

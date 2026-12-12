@@ -782,7 +782,11 @@ net MsolveResolution := C -> horizontalJoin between(" <-- ",
 complex MsolveResolution := Complex => {Base => 0} >> opts -> C -> (
     n := length C;
     if n === 0 then complex(C_0, Base => opts.Base)
-    else complex(apply(toList(1 .. n), i -> C.dd_i), Base => opts.Base))
+    else (
+        if not instance(opts.Base, ZZ) then error "expected Base to be an integer";
+        -- Adjacent maps already share the same graded free module. The
+        -- list constructor would check every term for a possible shift.
+        complex hashTable for i from 1 to n list (i + opts.Base) => C.dd_i))
 
 importFrom_Core "numallvars"
 msolveLeadMonomials = method(TypicalValue => Matrix, Options => msolveDefaultOptions)

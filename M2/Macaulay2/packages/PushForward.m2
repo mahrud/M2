@@ -218,7 +218,8 @@ makeModule(RingMap, Module) := (f, N) -> (
     else
         map(auxN, S^k, f, sourceGens);
 
-    rels := kernel mp;
+    if debugLevel > 1 then printerr "computing kernel in pushforward";
+    rels := elapsedTime kernel mp;
     rels = try(trim rels) else rels;
     M := super rels / rels;
 
@@ -325,7 +326,8 @@ pushFwdRingHelper = (f) -> (
     iB := sub(ideal FB, matrix {yvars});
     iGraph := ideal(matrix {xvars} - sub(pols, matrix {yvars}));
     I := iA + iB + iGraph;
-    inI := leadTerm I;
+    if debugLevel > 1 then printerr "computing leadTerm in pushforward";
+    inI := elapsedTime leadTerm I;
     rels := ideal(sub(inI, matrix{yvars | splice{m:0}}));
 
     -- skew variables don't show up as explicit relations but are nilpotent so

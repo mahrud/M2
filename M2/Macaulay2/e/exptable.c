@@ -16,15 +16,19 @@ struct exponent_table
   Table_T *table;
 };
 
-static int table_nvars; /* Set this before calling 'hash' */
+/* Table callbacks use the key length of the calling thread. */
+static _Thread_local int table_nvars;
 
 unsigned int exp_hash(const void *x)
 /* exp has type 'exponent' */
 {
   int i;
   const int *xx = x;
-  unsigned int result = 0;
-  for (i = 0; i < table_nvars; i++) result += (xx[i] << 3);
+  /* Mix successive exponents as in FNV-1a. Summing them puts an entire
+     homogeneous component in one bucket. */
+  unsigned int result = 2166136261u;
+  for (i = 0; i < table_nvars; i++)
+    result = (result ^ (unsigned int)xx[i]) * 16777619u;
   return result;
 }
 
@@ -35,10 +39,7 @@ int exp_cmp(const void *x, const void *y)
   const int *xx = x;
   const int *yy = y;
   for (i = 0; i < table_nvars; i++)
-    {
-      int cmp = xx[i] - yy[i];
-      if (cmp != 0) return cmp;
-    }
+    if (xx[i] != yy[i]) return xx[i] < yy[i] ? -1 : 1;
   return 0;
 }
 

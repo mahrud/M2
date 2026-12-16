@@ -268,6 +268,36 @@ truncation1 = (deg, M) -> (
     if gensM === null and relnsM === null then phi1^-1 result1
     else subquotient(gensM, relnsM))
 
+-- The generators of N are the standard monomials of degree d. Express
+-- their products by the variables in the standard basis of degree d+1.
+-- Each column of B occurs among the unreduced products P. Choose one
+-- occurrence with leadTerm so that C*J = 1. The other products then
+-- give a basis of the relations in degree d+1.
+truncationPresentation = N -> (
+    X := vars ring N ** id_(cover N);
+    P := generators N * X;
+    (B, C) := coefficients(P % gb relations N);
+    T := last coefficients(P, Monomials => B);
+    J := map(source P, source B, leadTerm transpose T);
+    compress(X - X * J * C))
+
+-- Truncating the free cover gives a sum of shifted powers of the
+-- homogeneous maximal ideal, with linear relations. Relations of M in
+-- degrees at most d+1 contribute only constants and linear relations.
+-- Taking a basis in degree d eliminates the constants.
+linearTruncation = (deg, M) -> (
+    R := ring M;
+    if M.?generators or not M.?relations or not isPolynomialRing R
+    or not isAffineRing R or not isField coefficientRing R or precision R =!= infinity
+    or not isFreeModule degreeGroup R or not all(degrees R, d -> d === {1})
+    or not isHomogeneous M or not all(degrees M, d -> d < deg)
+    or not all(degrees source M.relations, d -> d <= deg + {1})
+    then return null;
+    G := sort cover basis(deg, M, Strategy => Default);
+    N := subquotient(G, mingens image M.relations);
+    N.cache#(symbol presentation, Function) = truncationPresentation;
+    N)
+
 --------------------------------------------------------------------
 -- truncate
 --------------------------------------------------------------------
@@ -291,6 +321,8 @@ truncate(List, Module) := Module => truncateModuleOpts >> opts -> (degs, M) -> (
     if isPositiveInfinity degs then return R^0;
     if debugLevel > 1 then printerr("truncating module with ", toString numgens M, " generators");
     degs = makeDegreeList(degreeLength R, degs, degrees M);
+    if opts.MinimalGenerators and degreeLength R === 1
+    and (N := linearTruncation(min degs, M)) =!= null then return N;
     doTrim := if opts.MinimalGenerators then trim else identity;
     doTrim if degreeLength R === 1 and any(degrees R, d -> d =!= {0})
     then truncation1(min degs, M)

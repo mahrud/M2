@@ -125,6 +125,14 @@ Node
       truncate(2, R^1)
       truncate(2, R^{0,-3})
     Text
+      Over a standard graded polynomial ring over an exact field, suppose a homogeneous
+      cokernel $M$ has generators of degrees less than $d$ and relations of degrees
+      at most $d+1$. With the default options, @TO presentation@ of the truncation uses
+      multiplication by the variables from $M_d$ to $M_{d+1}$ to find its linear relations.
+    Example
+      M = coker gens ideal(a^2-b*c)
+      presentation truncate(2, M)
+    Text
       The coefficient ring of $R$ may be $\ZZ$ or another polynomial ring.
       Over $\ZZ$, the generators may not be minimal, but they do generate.
     Example

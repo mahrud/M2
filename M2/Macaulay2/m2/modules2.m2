@@ -117,9 +117,10 @@ Ideal == ZZ := (I,n) -> (
 -----------------------------------------------------------------------------
 
 presentation Module := Matrix => M -> M.cache.presentation ??= (
-	  if M.?generators then (
-	       modulo( M.generators, if M.?relations then M.relations)
-	       )
+    -- A construction such as truncate may supply its own way to compute
+    -- the presentation without forcing it when the module is created.
+    if M.cache#?(symbol presentation, Function) then M.cache#(symbol presentation, Function) M
+    else if M.?generators then modulo(M.generators, if M.?relations then M.relations)
     else relations M)
 
 -----------------------------------------------------------------------------  

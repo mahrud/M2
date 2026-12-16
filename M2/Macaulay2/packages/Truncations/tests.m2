@@ -35,6 +35,26 @@ TEST /// -- standard grading
   assert(trim truncate(2, I) == ideal(19*c^2,b*c,a*c,21*b^2,3*a*b,15*a^2))
 ///
 
+TEST /// -- linear presentations of truncated cokernels
+  R = ZZ/101[x,y,z]
+  checkTruncation = (d, M) -> (
+      N := truncate(d, M);
+      assert not N.cache.?presentation;
+      assert(N == image basis(d, M));
+      assert(isWellDefined inducedMap(M, N));
+      A := presentation N;
+      assert(isHomogeneous A);
+      assert(image A == image modulo(gens N, relations N));
+      assert(numColumns A == numgens R * numgens N - numColumns basis(d+1, M));
+      assert(all(degrees source A, e -> e === {d+1})))
+  checkTruncation(2, coker gens ideal(x^2-y*z, y^3-x*z^2))
+  checkTruncation(2, coker map(R^{0,-1}, , {{x^2-y*z,0,x^3},{y,z,y^2}}))
+  checkTruncation(3, coker gens ideal(x^2,y^2,z^2))
+  -- A relation of degree greater than d+1 survives the truncation.
+  N = truncate(2, coker gens ideal(x^4))
+  assert(member({4}, degrees source presentation N))
+///
+
 TEST /// -- ZZ^1 grading
   R = ZZ/101[a..d, Degrees => {1,2,3,4}]
   assert(truncate(2, R^1) == image matrix {{a^2, a*b, a*c, a*d, b, c, d}})

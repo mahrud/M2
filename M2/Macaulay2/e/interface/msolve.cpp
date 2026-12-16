@@ -748,28 +748,13 @@ bool hasBlockOrder(const Matrix* M)
   return not wts.empty() and bsz.size() > 1;
 }
 
-// The order strategy the resolution entry points run in.
-//
-// msolve carries this as a res_strat_t with three axes -- the base order on
-// R^r, which component index counts as larger, and how the levels above zero
-// are derived -- precisely so that it can be varied and measured.  Changing
-// what Macaulay2 asks for is changing this one function.
-//
-// Position over term is the engine's own default and what this has always
-// used.  Term over position produces a different (and on modules measurably
-// smaller) Groebner basis, frame and differential; only the minimal Betti
-// numbers and the Hilbert numerator are invariants across the two, which is
-// what msolve's own selftest pins down.  The component direction is left at
-// RES_POS_DOWN because collectModuleInput already numbers components in
-// reverse to obtain Macaulay2's Position => Up, so asking for UP here as well
-// would compose back to Down.
+// For a Schreyer frame msolve can choose between position over term
+// and term over position from the input matrix.  Keep the default
+// RES_POS_DOWN since collectModuleInput already reverses the component
+// indices to obtain Macaulay2's Position => Up.
 res_strat_t msolveResolutionStrategy()
 {
-  res_strat_t s = res_strat_default();
-  s.base = RES_MORD_POT;
-  s.pos = RES_POS_DOWN;
-  s.lift = RES_LIFT_SCHREYER;
-  return s;
+  return res_strat_of_order(RES_MORD_AUTO);
 }
 
 // msolve's own defaults, as used by its command line driver.
@@ -2185,7 +2170,9 @@ const Matrix* rawMsolveSyzygy(const Matrix* M,
       int32_t* dcomp = nullptr;
       void* dcf = nullptr;
 
-      const res_strat_t resStrat = msolveResolutionStrategy();
+      // The graph construction for syzygies of the input needs position
+      // over term to eliminate the target components.
+      const res_strat_t resStrat = res_strat_default();
 
       // the resolution does not poll M2's interrupted flag either
       interrupt_jmp.is_set = true;
@@ -2454,10 +2441,7 @@ Computation* rawMsolveResolution(const Matrix* M,
         }
       handle = res_comp_new(
           in.lens.data(), in.exps.data(), in.comps.data(), in.cfs.data(),
-          rowdegs.data(), static_cast<uint32_t>(charac), mon_order,
-          // as for the one shot resolution: the Schreyer order the
-          // differential runs in is the one position over term induces
-          &resStrat,
+          rowdegs.data(), static_cast<uint32_t>(charac), mon_order, &resStrat,
           nullptr /* the standard grading, as for rawMsolveModuleGB */,
           static_cast<int32_t>(nvars),
           static_cast<int32_t>(nrows),

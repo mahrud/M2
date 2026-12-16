@@ -533,6 +533,18 @@ TEST ///
 ///
 
 TEST ///
+  -- Position over term gives ranks 5,11,8,2 for this truncation of
+  -- a conic. The automatic order gives its linear resolution.
+  R = ZZ/32003[x,y,z]
+  A = presentation truncate(2, coker matrix {{x^2+y^2+z^2}})
+  C = msolveResolution A
+  assert(length C == 2 and numgens C_1 == 8 and numgens C_2 == 3)
+  assert(image C.dd_1 == image A)
+  assert(C.dd_1 * C.dd_2 == 0)
+  assert(image msolveSyzygy A == kernel A)
+///
+
+TEST ///
   -- A DegreeLimit is checked against a complete computation rather than
   -- against a continuation of itself: msolve cannot resume one.
   needsPackage "Msolve"

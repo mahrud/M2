@@ -7,6 +7,13 @@ R = ZZ/101[x_0..x_4]/(x_0^5 + x_1^5 + x_2^5 + x_3^5 + x_4^5 + 2*x_0*x_1*x_2*x_3*
 M = cokernel map((R)^{{ -2},{ -2},{ -1},{ -1},{ -1},{ -1}},(R)^{{ -4},{ -4}},{{4*x_3^2, x_0^2+10*x_2^2}, {9*x_0^2+x_2^2, x_1^2}, {8*x_2^3, 9*x_2^3}, {2*x_3^3, 7*x_3^3}, {4*x_1^3, 9*x_1^3+x_2^3}, {9*x_1^3, x_1^3+7*x_4^3}});
 assert ( rank M == 4 )
 
+assert(rank map(ZZ^2, ZZ^3, 0) == 0)
+assert(rank map(ZZ^0, ZZ^3, 0) == 0 and rank map(ZZ^3, ZZ^0, 0) == 0)
+assert(rank matrix {{2^120,2^130},{2^100,2^110}} == 1)
+assert(rank id_(ZZ^33) == 33)
+-- The identity on a torsion module has a full-rank raw matrix.
+assert(rank id_(coker matrix {{2}}) == 0)
+
 end
 
 

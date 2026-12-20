@@ -670,11 +670,15 @@ content(RingElement, RingElement) := Ideal => (f,x) -> ideal last coefficients(f
 
 cover(Matrix) := Matrix => (f) -> matrix f
 
-rank Matrix := (f) -> (
-    if hasEngineLinearAlgebra ring f and isBasicMatrix f 
-    then basicRank f 
-    else rank image f
-    )
+rank Matrix := f -> (
+    R := ring f;
+    if R === ZZ and isBasicMatrix f then (
+        -- Use FLINT for small matrices. Bound the dense copy even for sparse input.
+        m := raw f;
+        if rawNumberOfRows m * rawNumberOfColumns m <= 1024
+        then return (f.cache.rank ??= rawLinAlgRank rawMutableMatrix(m, true)));
+    if hasEngineLinearAlgebra R and isBasicMatrix f then basicRank f
+    else rank image f)
 
 -- Local Variables:
 -- compile-command: "make -C $M2BUILDDIR/Macaulay2/m2 "

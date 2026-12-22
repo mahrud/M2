@@ -112,7 +112,7 @@ doc ///
     Example
       (G, sols) = truncatedCanonicalSeries(I, w, 2);
       #sols
-      sols#0
+      netList sols
 
     Text
       {\bf A stop along the way: Exponents with multiplicity}
@@ -141,12 +141,14 @@ doc ///
       holonomicRank(I)
       cssExpts(I, {1, 0, 0})
       cssExptsMult(I, {1, 0, 0})
+      (G, sols) = truncatedCanonicalSeries(I, w, 2);
+      netList sols
 
     Text
       In this case, the series corresponding to the exponent (2, 8, 0) is logarithm-free (actually,
       this is a hypergeometric polynomial), while the series corresponding to (0, 12, -2) has
       logarithms. [SST, page 138] has the polynomial, and four terms of the logarithmic series.
-
+      
     Example
      R1 = QQ[z]
      W1 = makeWA R1
@@ -158,11 +160,14 @@ doc ///
      inw(J,{-1,1})
      distraction(oo,QQ[s])
      factor oo_0
-     c=1  -- Now we have a single exponent of multiplicity 2
+--     (G, sols) = truncatedCanonicalSeries(J, {1}, 2); --Note: inhomogeneous ideal?!
+     c=1  -- Now we will have a single exponent of multiplicity 2
      J = ideal(z*(1-z)*dz^2+(c-(a+b+1)*z)*dz-a*b)
      cssExpts(J,{1})
      cssExptsMult(J,{1})
-
+     (G, sols) = truncatedCanonicalSeries(J, {1}, 2);
+     netList sols
+     
     Example
       R2 = QQ[x_1..x_3]
       W2 = makeWA R2
@@ -177,20 +182,6 @@ doc ///
       distraction(f,thetaRing)
 
     Text
-      Here is an example that can be continued when more functions are implemented.
-      This is worked out as [page 138, ex 3.5.3, SST].
-
-    Example
-      A = matrix{{1,1,1},{0,1,2}}
-      I = gkz(A,{10,8})
-      holonomicRank(I)
-      cssExpts(I,{1,0,0})
-      cssLeadTerms(I,{1,0,0})
-      (G, sols) = truncatedCanonicalSeries(I,{1,0,0},2);
-      netList sols
-
-    Text
-      Here is an example that can be continued when more functions are implemented.
       This is worked out as [page 136, ex 3.5.2, SST].
 
     Example
@@ -201,8 +192,10 @@ doc ///
       cssExpts(I,w)
       cssExptsMult(I,w)
       cssLeadTerms(I,w)
+      (G, sols) = truncatedCanonicalSeries(J, {1}, 2);
+      netList sols
 
-  Subnodes
+   Subnodes
     "cssExpts"
     "cssExptsMult"
     "cssLeadTerms"
@@ -291,8 +284,7 @@ doc ///
       cssExpts(J,{1})
       K = inw(J,{-1,1})
       distraction(K,QQ[s])
-      -- FIXME
-      -- indicialIdeal(J,{-11}) -- returns the same answer as the previous distraction command
+      indicialIdeal(J,{-11})
 ///
 
 doc ///

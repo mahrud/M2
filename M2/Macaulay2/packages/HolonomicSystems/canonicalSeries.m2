@@ -1,14 +1,3 @@
---add export command: 
---isTorusFixed
---distraction
---indicialIdeal
---cssExpts
---cssExptsMult
--- 
---CB 15 Dec 2022: What is our output command for solutions? Did we finish printing log solutions? 
-
-
-
 --Input: J an ideal in a Weyl algebra
 --Output: True if ideal is torus fixed, as in SST Lem. 2.3.1. False if not.
 isTorusFixed = method();

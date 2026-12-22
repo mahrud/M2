@@ -195,17 +195,17 @@ doc ///
       (G, sols) = truncatedCanonicalSeries(J, {1}, 2);
       netList sols
 
-    Subnodes
-      "cssExpts"
-      "cssExptsMult"
-      "cssLeadTerms"
-      "distraction"
-      "indicialIdeal"
-      "isTorusFixed"
-      "solveFrobeniusIdeal"
-      "nilssonSupport"
-      "applyNilssonOperator"
-      "truncatedCanonicalSeries"
+  Subnodes
+    "cssExpts"
+    "cssExptsMult"
+    "cssLeadTerms"
+    "distraction"
+    "indicialIdeal"
+    "isTorusFixed"
+    "solveFrobeniusIdeal"
+    "nilssonSupport"
+    "applyNilssonOperator"
+    "truncatedCanonicalSeries"
 ///
 
 doc ///
